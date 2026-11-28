@@ -1,0 +1,339 @@
+import asyncio
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+from mcp.types import TextContent
+import pytest
+
+
+@pytest.fixture
+def library(tmp_path):
+    tmp_path = tmp_path.resolve()
+    first = tmp_path / "first"
+    skill = first / "example"
+    (skill / "docs").mkdir(parents=True)
+    (skill / "SKILL.md").write_bytes(b"# Synthetic skill\r\n\r\nKeep this newline.\r\n")
+    (skill / "docs" / "guide.txt").write_bytes("Reference café\n".encode("utf-8"))
+
+    second = tmp_path / "second"
+    (second / "example").mkdir(parents=True)
+    (second / "example" / "SKILL.md").write_text("Shadowed skill", encoding="utf-8")
+    (second / "second-skill").mkdir()
+    (second / "second-skill" / "SKILL.md").write_text("Second root", encoding="utf-8")
+    (first / "Mixed-Case").mkdir()
+    (first / "Mixed-Case" / "SKILL.md").write_text("Wrong case", encoding="utf-8")
+    (first / "incomplete").mkdir()
+    (first / "incomplete" / "guide.txt").write_text("Orphan reference", encoding="utf-8")
+
+    outside = tmp_path / "outside"
+    (outside / "private-skill").mkdir(parents=True)
+    (outside / "private-skill" / "SKILL.md").write_text("---\nname: linked-skill\ndescription: Private fixture\n---\n", encoding="utf-8")
+    (outside / "secret.txt").write_text("---\nname: linked-manifest\ndescription: Private fixture\n---\n", encoding="utf-8")
+    return first, second, outside
+
+
+def run_client(roots, checks, *, expected_instructions=()):
+    parameters = StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "skillbridge"],
+        env={
+            "SKILLBRIDGE_ROOTS": os.pathsep.join(map(str, roots)),
+            "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
+        },
+    )
+
+    async def run():
+        async with stdio_client(parameters) as streams:
+            async with ClientSession(*streams) as session:
+                initialization = await session.initialize()
+                for instruction in expected_instructions:
+                    assert instruction in (initialization.instructions or "")
+                await checks(session)
+
+    asyncio.run(asyncio.wait_for(run(), timeout=20))
+
+
+async def expect_text(session, tool, args, expected):
+    result = await session.call_tool(tool, args)
+    assert not result.isError, result.content
+    assert len(result.content) == 1
+    assert isinstance(result.content[0], TextContent)
+    assert result.content[0].text == expected
+
+
+async def expect_error(session, tool, args, message):
+    result = await session.call_tool(tool, args)
+    assert result.isError
+    assert isinstance(result.content[0], TextContent)
+    assert message in result.content[0].text
+    assert "Private fixture" not in result.content[0].text
+
+
+def test_stdio_tool_contract_and_retrieval(library):
+    first, second, _ = library
+
+    async def checks(session):
+        tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+        assert set(tools) == {"load_skill", "read_reference", "list_skills"}
+        assert tools["list_skills"].annotations.readOnlyHint is True
+        assert tools["list_skills"].inputSchema["properties"] == {}
+        assert "conversation or task" in tools["list_skills"].description
+        assert "explicitly named or automatically selected" in tools["load_skill"].description
+        assert "when the loaded skill needs it" in tools["read_reference"].description
+        for name, required in (("load_skill", ["name"]), ("read_reference", ["name", "path"])):
+            assert tools[name].annotations.readOnlyHint is True
+            assert tools[name].inputSchema["required"] == required
+
+        await expect_text(session, "load_skill", {"name": "example"},
+                          "# Synthetic skill\r\n\r\nKeep this newline.\r\n")
+        await expect_text(session, "load_skill", {"name": "second-skill"}, "Second root")
+        for path in ["docs/guide.txt", r"docs\guide.txt"]:
+            await expect_text(session, "read_reference", {"name": "example", "path": path},
+                              "Reference café\n")
+
+    run_client(
+        [first, second],
+        checks,
+        expected_instructions=(
+            "`/skillbridge` as a chat convention",
+            "`/skillbridge <task>`",
+            "`/skillbridge <skill-name> [task]`",
+            "continue without a skill if none is relevant",
+            "Load only selected skills",
+            "supporting file needed by the loaded instructions",
+        ),
+    )
+
+
+def test_missing_invalid_and_unauthorized_requests(library):
+    first, second, outside = library
+
+    async def checks(session):
+        for name in ["exam", "examples", "missing", "mixed-case", "private-skill"]:
+            await expect_error(session, "load_skill", {"name": name}, "Skill not found")
+        await expect_error(session, "load_skill", {"name": "incomplete"}, "SKILL.md not found")
+        await expect_error(session, "read_reference", {"name": "incomplete", "path": "guide.txt"},
+                           "SKILL.md not found")
+        for name in ["", "../outside", "Example", "example\n", "example/sub", "example.txt", "é"]:
+            await expect_error(session, "load_skill", {"name": name}, "Invalid skill name")
+            await expect_error(session, "read_reference", {"name": name, "path": "SKILL.md"},
+                               "Invalid skill name")
+        for path in ["absent.txt", "docs"]:
+            await expect_error(session, "read_reference", {"name": "example", "path": path},
+                               "Reference not found")
+        for path in [
+            "", ".", "..", "../second-skill/SKILL.md", "docs/../SKILL.md",
+            r"..\..\outside\secret.txt", "/secret.txt", r"\secret.txt", "C:/secret.txt",
+            "C:secret.txt", r"\\host\share\secret.txt", r"\\?\C:\secret.txt",
+            "SKILL.md:stream", "docs/.. /SKILL.md", "NUL.txt", "bad\x00file",
+            str(outside / "secret.txt"),
+        ]:
+            await expect_error(session, "read_reference", {"name": "example", "path": path},
+                               "Invalid reference path")
+
+    run_client([first, second], checks)
+
+
+def test_symlink_escape_is_rejected(library):
+    first, _, outside = library
+    try:
+        (first / "example" / "linked-file.txt").symlink_to(outside / "secret.txt")
+    except OSError as error:
+        if os.name == "nt" and error.winerror == 1314:
+            pytest.skip("Windows does not grant this process symlink creation privileges")
+        raise
+    (first / "linked-skill").symlink_to(outside / "private-skill", target_is_directory=True)
+    (first / "example" / "linked-dir").symlink_to(outside, target_is_directory=True)
+    (first / "example" / "internal-link").symlink_to(first / "example" / "SKILL.md")
+    (first / "linked-manifest").mkdir()
+    (first / "linked-manifest" / "SKILL.md").symlink_to(outside / "secret.txt")
+
+    async def checks(session):
+        await expect_error(session, "load_skill", {"name": "linked-skill"}, "Unauthorized path")
+        await expect_error(session, "load_skill", {"name": "linked-manifest"}, "Unauthorized path")
+        for path in ["linked-file.txt", "linked-dir/secret.txt", "internal-link"]:
+            await expect_error(session, "read_reference", {"name": "example", "path": path},
+                               "Unauthorized path")
+
+        catalog = await get_catalog(session)
+        assert "Private fixture" not in str(catalog)
+        assert catalog["skills"] == []
+
+    run_client([first], checks)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows junctions")
+def test_windows_junction_escape_is_rejected(library):
+    first, _, outside = library
+    for link, target in [
+        (first / "linked-skill", outside / "private-skill"),
+        (first / "example" / "linked-dir", outside),
+    ]:
+        subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(link), str(target)],
+                       check=True, capture_output=True)
+
+    async def checks(session):
+        await expect_error(session, "load_skill", {"name": "linked-skill"}, "Unauthorized path")
+        await expect_error(session, "read_reference",
+                           {"name": "example", "path": "linked-dir/secret.txt"}, "Unauthorized path")
+
+        catalog = await get_catalog(session)
+        assert "Private fixture" not in str(catalog)
+        assert catalog["skills"] == []
+
+        first.rename(first.with_name("original-root"))
+        subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(first), str(outside)],
+                       check=True, capture_output=True)
+        await expect_error(session, "list_skills", {}, "Could not list an authorized skill root")
+
+    run_client([first], checks)
+
+
+def test_hard_link_escape_is_rejected(library):
+    first, _, outside = library
+    os.link(outside / "secret.txt", first / "example" / "hard-link.txt")
+    (first / "linked-manifest").mkdir()
+    os.link(outside / "secret.txt", first / "linked-manifest" / "SKILL.md")
+
+    async def checks(session):
+        await expect_error(session, "read_reference",
+                           {"name": "example", "path": "hard-link.txt"}, "Unauthorized path")
+
+        catalog = await get_catalog(session)
+        assert "Private fixture" not in str(catalog)
+        assert catalog["skills"] == []
+        assert {"name": "linked-manifest", "error": "Unauthorized path"} in catalog["errors"]
+
+    run_client([first], checks)
+
+
+def test_missing_configuration_fails_on_startup():
+    env = os.environ.copy()
+    env.pop("SKILLBRIDGE_ROOTS", None)
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
+    result = subprocess.run([sys.executable, "-m", "skillbridge"], env=env, input="",
+                            capture_output=True, text=True, timeout=10)
+    assert result.returncode != 0
+    assert result.stdout == ""
+    assert "Set SKILLBRIDGE_ROOTS" in result.stderr
+
+
+async def get_catalog(session):
+    result = await session.call_tool("list_skills", {})
+    assert not result.isError, result.content
+    return result.structuredContent
+
+
+def write_manifest(root, directory, content):
+    skill = root / directory
+    skill.mkdir(parents=True, exist_ok=True)
+    (skill / "SKILL.md").write_bytes(content.encode("utf-8"))
+
+
+def test_list_skills_extracts_metadata_in_name_order_with_root_precedence(tmp_path):
+    tmp_path = tmp_path.resolve()
+    first, second = tmp_path / "first", tmp_path / "second"
+    write_manifest(first, "zebra", "---\r\nname: zebra\r\ndescription: >-\r\n"
+                   "  A folded\r\n  description.\r\nextra: ignored\r\n---\r\nPrivate body")
+    write_manifest(first, "shared", "---\nname: shared\ndescription: First root\n---")
+    write_manifest(second, "shared", "---\nname: shared\ndescription: Second root\n---")
+    write_manifest(second, "alpha", "\ufeff---\nname: alpha\ndescription: 'A: café'\n---\n")
+    write_manifest(first, "Invalid", "---\nname: invalid\ndescription: Wrong case\n---")
+    (first / "ordinary-file").touch()
+
+    async def checks(session):
+        expected = {
+            "skills": [
+                {"name": "alpha", "description": "A: café"},
+                {"name": "shared", "description": "First root"},
+                {"name": "zebra", "description": "A folded description."},
+            ],
+            "errors": [],
+        }
+        assert await get_catalog(session) == expected
+        assert await get_catalog(session) == expected
+
+    run_client([first, second], checks)
+
+
+def test_list_skills_reports_metadata_errors_without_falling_back(tmp_path):
+    tmp_path = tmp_path.resolve()
+    first, second = tmp_path / "first", tmp_path / "second"
+    write_manifest(first, "bad-yaml", "---\nname: bad-yaml\ndescription: [secret\n---\n")
+    write_manifest(first, "duplicate", "---\nname: duplicate\ndescription: one\ndescription: two\n---")
+    write_manifest(first, "mismatch", "---\nname: different\ndescription: Some text\n---")
+    write_manifest(first, "no-description", "---\nname: no-description\n---")
+    write_manifest(first, "no-header", "# Instructions only")
+    write_manifest(first, "no-name", "---\ndescription: Some text\n---")
+    write_manifest(first, "no-terminator", "---\nname: no-terminator\ndescription: Some text")
+    write_manifest(first, "wrong-type", "---\nname: wrong-type\ndescription: [a, b]\n---")
+    write_manifest(second, "bad-yaml", "---\nname: bad-yaml\ndescription: Shadowed\n---")
+    (first / "missing-file").mkdir()
+
+    async def checks(session):
+        assert await get_catalog(session) == {
+            "skills": [],
+            "errors": [
+                {"name": "bad-yaml", "error": "Malformed frontmatter"},
+                {"name": "duplicate", "error": "Duplicate frontmatter description"},
+                {"name": "mismatch", "error": "Frontmatter name must match the skill directory"},
+                {"name": "missing-file", "error": "SKILL.md not found"},
+                {"name": "no-description", "error": "Missing frontmatter description"},
+                {"name": "no-header", "error": "Missing frontmatter"},
+                {"name": "no-name", "error": "Missing frontmatter name"},
+                {"name": "no-terminator", "error": "Unterminated frontmatter"},
+                {"name": "wrong-type", "error": "Frontmatter description must be a non-empty string"},
+            ],
+        }
+
+    run_client([first, second], checks)
+
+
+def test_file_size_limit_accepts_exactly_256_kib(tmp_path):
+    root = tmp_path.resolve()
+    max_bytes = 256 * 1024
+    header = "---\nname: boundary\ndescription: Boundary fixture\n---\n"
+    manifest = header + "x" * (max_bytes - len(header.encode("utf-8")))
+    reference = "\u00e9" * (max_bytes // 2)
+    write_manifest(root, "boundary", manifest)
+    (root / "boundary" / "ref.txt").write_bytes(reference.encode("utf-8"))
+
+    async def checks(session):
+        await expect_text(session, "load_skill", {"name": "boundary"}, manifest)
+        await expect_text(session, "read_reference", {"name": "boundary", "path": "ref.txt"},
+                          reference)
+        assert await get_catalog(session) == {
+            "skills": [{"name": "boundary", "description": "Boundary fixture"}],
+            "errors": [],
+        }
+
+    run_client([root], checks)
+
+
+def test_file_size_limit_rejects_one_byte_over_256_kib(tmp_path):
+    root = tmp_path.resolve()
+    max_bytes = 256 * 1024
+    header = "---\nname: oversized\ndescription: Catalog must not return this\n---\n"
+    manifest = header + "x" * (max_bytes + 1 - len(header.encode("utf-8")))
+    write_manifest(root, "oversized", manifest)
+    write_manifest(root, "normal", "# Normal skill\n")
+    reference = "\u00e9" * (max_bytes // 2) + "x"
+    (root / "normal" / "ref.txt").write_bytes(reference.encode("utf-8"))
+
+    async def checks(session):
+        await expect_error(session, "load_skill", {"name": "oversized"}, "File too large")
+        await expect_error(session, "read_reference", {"name": "normal", "path": "ref.txt"},
+                           "File too large")
+        assert await get_catalog(session) == {
+            "skills": [],
+            "errors": [
+                {"name": "normal", "error": "Missing frontmatter"},
+                {"name": "oversized", "error": "File too large"},
+            ],
+        }
+
+    run_client([root], checks)

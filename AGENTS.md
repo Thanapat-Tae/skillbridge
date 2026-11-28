@@ -4,9 +4,10 @@ These rules apply to every agent working in this repository. `CLAUDE.md` imports
 
 ## Source of truth
 
-- Scope: [docs/proposal.md](docs/proposal.md) (approved proposal v1.0). Do not expand it.
-- The MVP exposes only `load_skill(name)` and `read_reference(name, path)`.
-- Do not add search, listing, discovery, editing, installation, execution, synchronization or compatibility features.
+- Scope: [docs/proposal.md](docs/proposal.md) (approved proposal v1.1). Do not expand it.
+- The MVP exposes only `list_skills()`, `load_skill(name)` and `read_reference(name, path)`.
+- List only frontmatter names and descriptions. Use configured root precedence, deduplicate, sort by name, and report unusable metadata explicitly.
+- ChatGPT selects skills. Do not add server-side AI, embeddings, ranking, search, editing, installation, execution, synchronization or compatibility features.
 
 ## Stack
 
