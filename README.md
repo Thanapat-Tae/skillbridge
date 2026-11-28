@@ -2,7 +2,7 @@
 
 Use your existing agent skills (`SKILL.md` folders) in ordinary ChatGPT conversations.
 
-SkillBridge is a small, read-only [MCP](https://modelcontextprotocol.io) server. It runs on your own computer and reads skills from folders you choose. ChatGPT reaches it through OpenAI's **Secure MCP Tunnel**, so nothing on your computer is exposed to the public internet.
+SkillBridge is a small, read-only [MCP](https://modelcontextprotocol.io) server. It runs on your own computer and reads skills from folders you choose. ChatGPT reaches it through OpenAI's **Secure MCP Tunnel**. `tunnel-client` only makes outbound HTTPS connections to OpenAI, so **no public inbound port is required** and no port on your computer is opened to the internet. While the tunnel runs, connected ChatGPT sessions can read the skills you authorize, and nothing else.
 
 In a normal ChatGPT chat, type `@`, select **SkillBridge**, then write your request:
 
@@ -164,7 +164,7 @@ If the configuration is valid, the server starts and waits silently for MCP mess
 
 ## 4. Set up the Secure MCP Tunnel
 
-The tunnel lets ChatGPT reach SkillBridge without opening inbound ports. See OpenAI's [Secure MCP Tunnel guide](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) for the authoritative details.
+The tunnel lets ChatGPT reach SkillBridge without a public inbound port: `tunnel-client` connects outbound over HTTPS to OpenAI and forwards requests to SkillBridge locally. You don't need port forwarding, a firewall exception or a public URL. See OpenAI's [Secure MCP Tunnel guide](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) for the authoritative details.
 
 ### 4.1 Create a tunnel
 
