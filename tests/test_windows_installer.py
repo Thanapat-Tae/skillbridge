@@ -12,7 +12,7 @@ pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows CMD scripts")
 REPO = Path(__file__).resolve().parents[1]
 
 
-def run_script(tmp_path, name, env=None):
+def run_script(tmp_path, name, env=None, timeout=30):
     shutil.copyfile(REPO / name, tmp_path / name)
     return subprocess.run(
         [os.environ["COMSPEC"], "/d", "/c", name],
@@ -20,7 +20,7 @@ def run_script(tmp_path, name, env=None):
         env=env,
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=timeout,
     )
 
 
@@ -50,3 +50,56 @@ def test_launcher_reports_missing_environment(tmp_path):
     assert result.returncode != 0
     assert "Run install.cmd first" in result.stderr
     assert not result.stdout.strip()
+
+
+def test_fresh_install_ignores_destination_overrides_and_launcher_propagates_status(tmp_path):
+    if shutil.which("uv.exe") is None:
+        pytest.skip("uv is required for the real Windows installer integration test")
+
+    checkout = tmp_path / "checkout with spaces"
+    checkout.mkdir()
+    for name in ("pyproject.toml", "README.md", "LICENSE"):
+        shutil.copyfile(REPO / name, checkout / name)
+    shutil.copytree(REPO / "src", checkout / "src",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    marker = outside / "keep.txt"
+    marker.write_text("unchanged", encoding="utf-8")
+    config = '[pip]\ntarget = "' + outside.as_posix() + '"\n'
+    (checkout / "uv.toml").write_text(config, encoding="utf-8")
+    explicit_config = tmp_path / "uv.toml"
+    explicit_config.write_text(config, encoding="utf-8")
+
+    profile = tmp_path / "profile"
+    (profile / ".agents" / "skills").mkdir(parents=True)
+    (profile / ".claude").mkdir()
+    (profile / ".claude" / "skills").write_text("not a directory", encoding="utf-8")
+    (profile / ".codex" / "skills").mkdir(parents=True)
+    env = dict(os.environ)
+    env.update({
+        "USERPROFILE": str(profile),
+        "UV_CONFIG_FILE": str(explicit_config),
+        "UV_WORKING_DIR": str(outside),
+        "UV_TARGET": str(outside),
+        "UV_PREFIX": str(outside),
+        "UV_PIP_TARGET": str(outside),
+        "UV_PIP_PREFIX": str(outside),
+        "UV_SYSTEM_PYTHON": "true",
+    })
+    result = run_script(checkout, "install.cmd", env, timeout=180)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Installed SkillBridge" in result.stdout
+    assert str(profile / ".agents" / "skills") in result.stdout
+    assert str(profile / ".codex" / "skills") in result.stdout
+    assert str(profile / ".claude" / "skills") not in result.stdout
+    assert list(outside.iterdir()) == [marker]
+    assert marker.read_text(encoding="utf-8") == "unchanged"
+
+    # The caller's environment must not affect the returned startup status.
+    env.pop("SKILLBRIDGE_ROOTS", None)
+    env["ERRORLEVEL"] = "0"
+    result = run_script(checkout, "start-skillbridge.cmd", env)
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "Set SKILLBRIDGE_ROOTS" in result.stderr
