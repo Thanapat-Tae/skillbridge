@@ -53,23 +53,25 @@ ChatGPT (web, normal Chat)
 - Serve only from configured skill roots.
 - Validate skill names and relative paths; enforce containment after path resolution.
 - Reject symlink, junction and reparse-point escapes.
+- Skill files and references have a 256 KiB limit, including catalog reads.
 - Never put secrets in skill files or tool results.
 - Never commit API keys, credentials, tunnel identifiers, personal skills or machine-specific configuration.
 
 ## Local startup
 
-Use Python 3.11 or newer. From the repository root, install SkillBridge into your
-Python environment and launch it over stdio. In PowerShell:
+Use Python 3.11 or newer in the repository's `.venv`. From the repository
+root, install SkillBridge into that environment and launch it over stdio. For
+example, with uv and PowerShell, run
 
 ```powershell
-python -m pip install .
+uv pip install --python .\.venv\Scripts\python.exe .
 $env:SKILLBRIDGE_ROOTS = 'C:\path\to\authorized-skills'
-python -m skillbridge
+.\.venv\Scripts\python.exe -m skillbridge
 ```
 
 Set the same environment variable when launching the command from an MCP client.
 On macOS and Linux, use a value such as
-`SKILLBRIDGE_ROOTS=/path/to/authorized-skills python -m skillbridge`.
+`SKILLBRIDGE_ROOTS=/path/to/authorized-skills .venv/bin/python -m skillbridge`.
 For multiple roots, separate absolute directory paths with semicolons on Windows
 or colons on macOS and Linux. Roots are checked in order and the first matching
 skill directory wins.
@@ -82,8 +84,17 @@ Pass relative reference
 paths such as `docs/guide.md`. Keep authorized roots and their parents under
 operator control, and grant the server only the filesystem access it needs.
 
-To run the synthetic-fixture tests, install with `python -m pip install ".[dev]"`
-and run `python -m pytest`. The tests launch the server as an MCP subprocess.
+Install the `.[dev]` extra into the same environment to run the synthetic-fixture
+tests. On Windows, run `.\.venv\Scripts\python.exe -m pytest`. The tests launch
+the server as an MCP subprocess.
+
+### Launching through tunnel-client
+
+Use the absolute path to the repository's virtual environment Python as the
+executable. On Windows it is `<repo>\.venv\Scripts\python.exe`. On macOS and
+Linux it is `<repo>/.venv/bin/python`. Pass `-m` and `skillbridge` as arguments
+and set `SKILLBRIDGE_ROOTS` in the child environment. The Windows system Python
+on PATH is 3.10.11, below SkillBridge's Python 3.11 minimum.
 
 ## Development
 

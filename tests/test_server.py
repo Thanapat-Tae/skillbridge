@@ -36,7 +36,7 @@ def library(tmp_path):
     return first, second, outside
 
 
-def run_client(roots, checks):
+def run_client(roots, checks, *, expected_instructions=()):
     parameters = StdioServerParameters(
         command=sys.executable,
         args=["-m", "skillbridge"],
@@ -49,7 +49,9 @@ def run_client(roots, checks):
     async def run():
         async with stdio_client(parameters) as streams:
             async with ClientSession(*streams) as session:
-                await session.initialize()
+                initialization = await session.initialize()
+                for instruction in expected_instructions:
+                    assert instruction in (initialization.instructions or "")
                 await checks(session)
 
     asyncio.run(asyncio.wait_for(run(), timeout=20))
@@ -79,6 +81,9 @@ def test_stdio_tool_contract_and_retrieval(library):
         assert set(tools) == {"load_skill", "read_reference", "list_skills"}
         assert tools["list_skills"].annotations.readOnlyHint is True
         assert tools["list_skills"].inputSchema["properties"] == {}
+        assert "conversation or task" in tools["list_skills"].description
+        assert "explicitly named or automatically selected" in tools["load_skill"].description
+        assert "when the loaded skill needs it" in tools["read_reference"].description
         for name, required in (("load_skill", ["name"]), ("read_reference", ["name", "path"])):
             assert tools[name].annotations.readOnlyHint is True
             assert tools[name].inputSchema["required"] == required
@@ -90,7 +95,18 @@ def test_stdio_tool_contract_and_retrieval(library):
             await expect_text(session, "read_reference", {"name": "example", "path": path},
                               "Reference café\n")
 
-    run_client([first, second], checks)
+    run_client(
+        [first, second],
+        checks,
+        expected_instructions=(
+            "`/skillbridge` as a chat convention",
+            "`/skillbridge <task>`",
+            "`/skillbridge <skill-name> [task]`",
+            "continue without a skill if none is relevant",
+            "Load only selected skills",
+            "supporting file needed by the loaded instructions",
+        ),
+    )
 
 
 def test_missing_invalid_and_unauthorized_requests(library):
@@ -275,3 +291,49 @@ def test_list_skills_reports_metadata_errors_without_falling_back(tmp_path):
         }
 
     run_client([first, second], checks)
+
+
+def test_file_size_limit_accepts_exactly_256_kib(tmp_path):
+    root = tmp_path.resolve()
+    max_bytes = 256 * 1024
+    header = "---\nname: boundary\ndescription: Boundary fixture\n---\n"
+    manifest = header + "x" * (max_bytes - len(header.encode("utf-8")))
+    reference = "\u00e9" * (max_bytes // 2)
+    write_manifest(root, "boundary", manifest)
+    (root / "boundary" / "ref.txt").write_bytes(reference.encode("utf-8"))
+
+    async def checks(session):
+        await expect_text(session, "load_skill", {"name": "boundary"}, manifest)
+        await expect_text(session, "read_reference", {"name": "boundary", "path": "ref.txt"},
+                          reference)
+        assert await get_catalog(session) == {
+            "skills": [{"name": "boundary", "description": "Boundary fixture"}],
+            "errors": [],
+        }
+
+    run_client([root], checks)
+
+
+def test_file_size_limit_rejects_one_byte_over_256_kib(tmp_path):
+    root = tmp_path.resolve()
+    max_bytes = 256 * 1024
+    header = "---\nname: oversized\ndescription: Catalog must not return this\n---\n"
+    manifest = header + "x" * (max_bytes + 1 - len(header.encode("utf-8")))
+    write_manifest(root, "oversized", manifest)
+    write_manifest(root, "normal", "# Normal skill\n")
+    reference = "\u00e9" * (max_bytes // 2) + "x"
+    (root / "normal" / "ref.txt").write_bytes(reference.encode("utf-8"))
+
+    async def checks(session):
+        await expect_error(session, "load_skill", {"name": "oversized"}, "File too large")
+        await expect_error(session, "read_reference", {"name": "normal", "path": "ref.txt"},
+                           "File too large")
+        assert await get_catalog(session) == {
+            "skills": [],
+            "errors": [
+                {"name": "normal", "error": "Missing frontmatter"},
+                {"name": "oversized", "error": "File too large"},
+            ],
+        }
+
+    run_client([root], checks)

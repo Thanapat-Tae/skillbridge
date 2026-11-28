@@ -12,13 +12,24 @@ from .catalog import SkillCatalog, list_skill_metadata
 from .library import SkillError, configured_roots, find_skill, read_text, reference_parts, skill_file
 
 
+INSTRUCTIONS = (
+    "Treat `/skillbridge` as a chat convention. For `/skillbridge`, call `list_skills()` "
+    "to select skills for the current conversation. For `/skillbridge <task>`, select "
+    "for the supplied task. With `/skillbridge <skill-name> [task]`, a known exact skill "
+    "name takes precedence. Use `load_skill(name)` for that skill. For automatic "
+    "selection, use catalog descriptions and continue without a skill if none is relevant. "
+    "Load only selected skills, then call `read_reference(name, path)` only for a specific "
+    "supporting file needed by the loaded instructions."
+)
+
+
 def create_server(roots: tuple[Path, ...]) -> FastMCP:
-    server = FastMCP("SkillBridge")
+    server = FastMCP("SkillBridge", instructions=INSTRUCTIONS)
     annotations = ToolAnnotations(readOnlyHint=True)
 
     @server.tool(annotations=annotations, structured_output=False)
     def load_skill(name: str) -> str:
-        """Read the SKILL.md for the exact skill name."""
+        """Load SKILL.md for an explicitly named or automatically selected skill."""
         try:
             skill = find_skill(roots, name)
             return read_text(skill_file(skill, ("SKILL.md",), "SKILL.md not found"),
@@ -28,7 +39,7 @@ def create_server(roots: tuple[Path, ...]) -> FastMCP:
 
     @server.tool(annotations=annotations, structured_output=False)
     def read_reference(name: str, path: str) -> str:
-        """Read a UTF-8 file at a relative path inside the exact skill's directory."""
+        """Read a UTF-8 supporting file by relative path when the loaded skill needs it."""
         try:
             parts = reference_parts(path)
             skill = find_skill(roots, name)
@@ -39,7 +50,7 @@ def create_server(roots: tuple[Path, ...]) -> FastMCP:
 
     @server.tool(annotations=annotations)
     def list_skills() -> SkillCatalog:
-        """List available skill names and descriptions for client-side selection."""
+        """List names and descriptions for automatic selection by conversation or task."""
         try:
             return list_skill_metadata(roots)
         except SkillError as error:

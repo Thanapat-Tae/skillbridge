@@ -7,6 +7,7 @@ import re
 import stat
 
 
+MAX_FILE_BYTES = 256 * 1024
 SKILL_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 WINDOWS_DEVICE = re.compile(r"CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³]", re.I)
 
@@ -149,8 +150,14 @@ def read_open_file(path: Path) -> str:
             raise SkillError("Unauthorized path")
         if info.st_nlink != 1:
             raise SkillError("Unauthorized path")
-        with os.fdopen(fd, "r", encoding="utf-8", newline="", closefd=False) as stream:
-            return stream.read()
+        if info.st_size > MAX_FILE_BYTES:
+            raise SkillError("File too large")
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            # Bound the read in case the file grows after fstat.
+            data = stream.read(MAX_FILE_BYTES + 1)
+        if len(data) > MAX_FILE_BYTES:
+            raise SkillError("File too large")
+        return data.decode("utf-8")
 
 
 def skill_file(skill: Path, parts: tuple[str, ...], missing: str) -> Path:
