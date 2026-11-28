@@ -37,7 +37,9 @@ install.cmd
 The installer creates a repository-local Python 3.13 virtual environment,
 installs SkillBridge with uv configuration discovery disabled, checks its
 imports and package version, and displays
-existing common skill-root candidates under your user profile. It does not
+existing common skill-root candidates under your user profile when available.
+Candidate discovery is optional and cannot fail a verified installation.
+Redirected candidate output uses UTF-8. It does not
 authorize any directory, collect credentials, modify PATH, create a tunnel,
 register a ChatGPT plugin, or launch a server. It ignores uv configuration
 files and inherited destination/directory overrides; use the manual steps
