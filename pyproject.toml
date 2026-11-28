@@ -10,8 +10,7 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
-# Runtime dependencies are added when the MCP server is implemented.
-dependencies = []
+dependencies = ["mcp>=1.26,<2"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]

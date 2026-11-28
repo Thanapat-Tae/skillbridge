@@ -11,7 +11,7 @@ Load an existing `SKILL.md` into an ordinary ChatGPT conversation through a conn
 
 ## Status
 
-Pre-implementation. The repository contains the scaffold and the approved proposal only. No MCP server code exists yet.
+The local MCP stdio server exposes the two tools below.
 
 ## Scope
 
@@ -46,6 +46,32 @@ ChatGPT (web, normal Chat)
 - Reject symlink, junction and reparse-point escapes.
 - Never put secrets in skill files or tool results.
 - Never commit API keys, credentials, tunnel identifiers, personal skills or machine-specific configuration.
+
+## Local startup
+
+Use Python 3.11 or newer. From the repository root, install SkillBridge into your
+Python environment and launch it over stdio. In PowerShell:
+
+```powershell
+python -m pip install .
+$env:SKILLBRIDGE_ROOTS = 'C:\path\to\authorized-skills'
+python -m skillbridge
+```
+
+Set the same environment variable when launching the command from an MCP client.
+On macOS and Linux, use a value such as
+`SKILLBRIDGE_ROOTS=/path/to/authorized-skills python -m skillbridge`.
+For multiple roots, separate absolute directory paths with semicolons on Windows
+or colons on macOS and Linux. Roots are checked in order and the first matching
+skill directory wins.
+
+Each root contains skill directories as direct children. A skill directory
+contains a UTF-8 `SKILL.md` and any supporting files. Pass relative reference
+paths such as `docs/guide.md`. Keep authorized roots and their parents under
+operator control, and grant the server only the filesystem access it needs.
+
+To run the synthetic-fixture tests, install with `python -m pip install ".[dev]"`
+and run `python -m pytest`. The tests launch the server as an MCP subprocess.
 
 ## Development
 
