@@ -38,7 +38,7 @@ def test_installer_preserves_existing_environment(tmp_path):
 
 def test_installer_reports_missing_uv(tmp_path):
     env = dict(os.environ)
-    env["PATH"] = str(Path(env["SystemRoot"]) / "System32")
+    env["PATH"] = str(Path(os.environ["SystemRoot"]) / "System32")
     result = run_script(tmp_path, "install.cmd", env)
     assert result.returncode != 0
     assert "uv.exe not found" in result.stderr
