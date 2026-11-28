@@ -27,8 +27,8 @@ if errorlevel 1 goto failed
 
 echo.
 echo Candidate skill directories (not authorized automatically):
-".venv\Scripts\python.exe" -I -c "from pathlib import Path; import os; home = Path(os.environ['USERPROFILE']); [print('  ' + str(p)) for p in (home / d / 'skills' for d in ('.agents', '.claude', '.codex')) if p.is_dir()]"
-if errorlevel 1 goto failed
+".venv\Scripts\python.exe" -I -X utf8 -c "from pathlib import Path; import os; home = os.environ.get('USERPROFILE'); [print('  ' + str(p)) for p in (Path(home) / d / 'skills' for d in ('.agents', '.claude', '.codex')) if p.is_dir()] if home else print('  USERPROFILE is not set; choose your skill roots manually.')"
+if errorlevel 1 echo Warning: Could not list candidate skill directories. Choose roots manually. 1>&2
 echo.
 echo Installation complete. No tunnel or plugin was created.
 echo Review and explicitly set SKILLBRIDGE_ROOTS before starting the server.
