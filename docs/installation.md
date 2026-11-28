@@ -35,10 +35,14 @@ install.cmd
 ```
 
 The installer creates a repository-local Python 3.13 virtual environment,
-installs SkillBridge, checks its imports and package version, and displays
+installs SkillBridge with uv configuration discovery disabled, checks its
+imports and package version, and displays
 existing common skill-root candidates under your user profile. It does not
 authorize any directory, collect credentials, modify PATH, create a tunnel,
-register a ChatGPT plugin, or launch a server. It refuses to modify an existing
+register a ChatGPT plugin, or launch a server. It ignores uv configuration
+files and inherited destination/directory overrides; use the manual steps
+if your package source requires custom uv configuration. uv may still use its
+normal download and build caches outside the repository. It refuses to modify an existing
 `.venv`. If installation fails after creating one, inspect the error and use
 a fresh checkout or the manual instructions; nothing is automatically deleted.
 
