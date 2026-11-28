@@ -37,9 +37,17 @@ All three tools are read-only. See [what the server protects](docs/security.md).
 
 1. **Check your access.** The Windows walkthrough uses Git, uv, and ChatGPT on
    the web with custom MCP access. Check the [full requirements](docs/installation.md#requirements).
-2. **Install SkillBridge in its project virtual environment.** Use
-   [install.cmd](docs/installation.md#windows-cmd-quick-install) on Windows,
-   or follow the [manual commands](docs/installation.md#manual-installation).
+2. **Install SkillBridge on Windows (CMD).** With Git and uv installed, run
+   these commands from a directory whose path contains no spaces:
+
+   ```cmd
+   git clone https://github.com/Thanapat-Tae/skillbridge.git
+   cd skillbridge
+   install.cmd
+   ```
+
+   This creates a repository-local Python environment and installs SkillBridge.
+   For details or manual installation, see the [installation guide](docs/installation.md#install-skillbridge).
 3. **Prepare a dedicated skill folder and start the server locally.** Begin
    with the [example skill](docs/installation.md#prepare-a-skill-folder), then
    [check local startup](docs/installation.md#check-skillbridge-locally).
