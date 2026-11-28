@@ -23,6 +23,33 @@ If uv is missing, run this in PowerShell and open a new PowerShell window.
 winget install --id astral-sh.uv -e
 ```
 
+### Windows CMD quick install
+
+From Command Prompt, with Git and uv already installed, clone into a directory
+whose path contains no spaces:
+
+```cmd
+git clone https://github.com/Thanapat-Tae/skillbridge.git
+cd skillbridge
+install.cmd
+```
+
+The installer creates a repository-local Python 3.13 virtual environment,
+installs SkillBridge with uv configuration discovery disabled, checks its
+imports and package version, and displays
+existing common skill-root candidates under your user profile when available.
+Candidate discovery is optional and cannot fail a verified installation.
+Redirected candidate output uses UTF-8. It does not
+authorize any directory, collect credentials, modify PATH, create a tunnel,
+register a ChatGPT plugin, or launch a server. It ignores uv configuration
+files and inherited destination/directory overrides; use the manual steps
+if your package source requires custom uv configuration. uv may still use its
+normal download and build caches outside the repository. It refuses to modify an existing
+`.venv`. If installation fails after creating one, inspect the error and use
+a fresh checkout or the manual instructions; nothing is automatically deleted.
+
+### Manual installation
+
 Clone and install from a directory whose path contains no spaces. The tunnel
 command below uses the absolute path to the resulting virtual environment.
 
@@ -75,6 +102,18 @@ From the repository directory, run the server with the root you prepared.
 $env:SKILLBRIDGE_ROOTS = 'C:\path\to\skills'
 .\.venv\Scripts\python.exe -m skillbridge
 ```
+
+Alternatively, from CMD, review and explicitly set your own authorized root
+before running the repository's local launcher:
+
+```cmd
+set "SKILLBRIDGE_ROOTS=C:\path\to\skills"
+start-skillbridge.cmd
+```
+
+The launcher is for local MCP stdio, not the ChatGPT tunnel. It inherits the
+current environment; it does not save roots or credentials. The tunnel still
+uses the explicit Python command in the profile below.
 
 A healthy server waits silently for MCP messages on stdin. Press `Ctrl+C` to stop
 it. A missing or invalid `SKILLBRIDGE_ROOTS` produces a startup error and exit
