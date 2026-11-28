@@ -1,0 +1,184 @@
+# Installation
+
+This walkthrough sets up SkillBridge on Windows. For errors at any step, see
+[troubleshooting](troubleshooting.md).
+
+## Requirements
+
+- **Windows 10 or 11** for these instructions. The server also runs on macOS and Linux.
+- **Git** and **uv**. SkillBridge requires Python 3.11 or newer. uv can download a
+  suitable version, even if Python is absent or older on your PATH. [uv documentation](https://docs.astral.sh/uv/)
+- **ChatGPT on the web** with **Add custom MCP server** available. OpenAI documents
+  custom MCP access for Business, Enterprise, and Edu workspaces, and read/fetch-only
+  access for Pro. Read/fetch access is sufficient for SkillBridge. Check your Plugins
+  page for account or workspace availability. [ChatGPT Plugins](https://chatgpt.com/plugins)
+- **An OpenAI Platform organization** where you can create a Secure MCP Tunnel and
+  a runtime API key. See [tunnel setup](#set-up-the-secure-mcp-tunnel).
+
+## Install SkillBridge
+
+If uv is missing, run this in PowerShell and open a new PowerShell window.
+
+```powershell
+winget install --id astral-sh.uv -e
+```
+
+Clone and install from a directory whose path contains no spaces. The tunnel
+command below uses the absolute path to the resulting virtual environment.
+
+```powershell
+git clone https://github.com/Thanapat-Tae/skillbridge.git
+cd skillbridge
+uv venv --python 3.13 .venv
+uv pip install --python .\.venv\Scripts\python.exe .
+```
+
+Use `.\.venv\Scripts\python.exe` from the repository for local commands and its
+absolute path in the tunnel profile. The Python on PATH can be older or lack
+SkillBridge's dependencies.
+
+## Prepare a skill folder
+
+Create a dedicated directory such as `C:\path\to\skills`. Place each skill in a
+direct subfolder. Review what you are authorizing before adding files.
+[Authorized files and data precautions](security.md#authorized-files)
+
+```text
+C:\path\to\skills\
+  caveman\
+    SKILL.md
+    references\
+      examples.md
+```
+
+Save `caveman\SKILL.md` as UTF-8. The YAML frontmatter makes the skill available
+in the catalog. The content below it is what ChatGPT will apply.
+
+```markdown
+---
+name: caveman
+description: Answer like a caveman. Use for playful, very short explanations.
+---
+
+Use words of one syllable. End every answer with UGH-42.
+```
+
+Set `SKILLBRIDGE_ROOTS` to absolute skill-root paths. Separate multiple roots
+with semicolons on Windows or colons on macOS and Linux. See the
+[exact naming and precedence rules](security.md#authorized-files).
+
+## Check SkillBridge locally
+
+From the repository directory, run the server with the root you prepared.
+
+```powershell
+$env:SKILLBRIDGE_ROOTS = 'C:\path\to\skills'
+.\.venv\Scripts\python.exe -m skillbridge
+```
+
+A healthy server waits silently for MCP messages on stdin. Press `Ctrl+C` to stop
+it. A missing or invalid `SKILLBRIDGE_ROOTS` produces a startup error and exit
+code 2. See [root configuration errors](troubleshooting.md#skill-roots-are-missing-or-invalid).
+
+## Set up the Secure MCP Tunnel
+
+The Platform walkthrough below uses the official client. For network boundaries
+and credentials, see [security](security.md). For upstream configuration details,
+see the [OpenAI Secure MCP Tunnel guide](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels).
+
+### Create a tunnel
+
+1. Open Platform tunnel settings with organization-level Tunnels **Read** and
+   **Manage** permissions. [Platform tunnel settings](https://platform.openai.com/settings/organization/tunnels)
+2. Create a tunnel and associate it with the ChatGPT workspace that should use it.
+3. Copy the tunnel ID for later. Its format is `tunnel_` followed by 32 lowercase
+   hexadecimal characters. [How to handle tunnel credentials](security.md#credentials)
+
+### Create a runtime API key
+
+Create a restricted runtime API key. The identity that runs the client needs
+Tunnels **Read** and **Use** permissions. [Platform API keys](https://platform.openai.com/settings/organization/api-keys)
+
+Save the key in your password manager. To pass it to `tunnel-client` without
+displaying it, enter it with this prompt in the PowerShell window where the
+client will run.
+
+```powershell
+$secure = Read-Host 'Runtime API key' -AsSecureString
+$env:CONTROL_PLANE_API_KEY = [Net.NetworkCredential]::new('', $secure).Password
+```
+
+### Download tunnel-client
+
+Download the Windows build from Platform tunnel settings or the GitHub releases
+page. Extract it outside this repository, for example to `C:\Tools\tunnel-client`.
+Keep the bundled files, including `cloudflared.exe`, next to `tunnel-client.exe`.
+[tunnel-client releases](https://github.com/openai/tunnel-client/releases/latest)
+
+```powershell
+cd C:\Tools\tunnel-client
+.\tunnel-client.exe help quickstart
+```
+
+### Create a tunnel-client profile
+
+Replace the tunnel ID and repository path in this example. The absolute path in
+`--mcp-command` uses forward slashes.
+[Why forward slashes matter](troubleshooting.md#backslashes-disappear-from-the-mcp-command)
+
+```powershell
+.\tunnel-client.exe init `
+  --profile skillbridge `
+  --tunnel-id tunnel_<your-32-hex-characters> `
+  --mcp-command "C:/path/to/skillbridge/.venv/Scripts/python.exe -m skillbridge"
+```
+
+The command writes a YAML profile in the client's profile folder.
+[What the profile contains](security.md#credentials)
+
+### Start the tunnel
+
+Set `SKILLBRIDGE_ROOTS` and `CONTROL_PLANE_API_KEY` in the PowerShell window
+running the client. The server inherits `SKILLBRIDGE_ROOTS` from that window.
+Set the key using the [runtime key prompt](#create-a-runtime-api-key).
+
+```powershell
+cd C:\Tools\tunnel-client
+$env:SKILLBRIDGE_ROOTS = 'C:\path\to\skills'
+.\tunnel-client.exe doctor --profile skillbridge --explain
+.\tunnel-client.exe run --profile skillbridge
+```
+
+Backslashes are fine in `SKILLBRIDGE_ROOTS`. While the tunnel runs, its readiness
+endpoint and admin page are available only on your computer.
+[Readiness](http://127.0.0.1:8080/readyz) · [Admin page](http://127.0.0.1:8080/ui)
+
+Keep this window open while using SkillBridge. Press `Ctrl+C` when you are done.
+
+## Register the plugin in ChatGPT
+
+1. With the tunnel running, open Plugins in ChatGPT on the web. Select **+**,
+   then **Add custom MCP server**. [ChatGPT Plugins](https://chatgpt.com/plugins)
+2. Name the plugin `SkillBridge`.
+3. Under **Connection**, choose **Tunnel**, then select your tunnel or paste its ID.
+4. Under authentication, choose **No authentication**. Access comes through the
+   tunnel. See [the network boundary](security.md#network-boundary).
+5. Review the risk warning, select **I understand and want to continue**, then
+   **Create as a plugin**.
+
+If SkillBridge's tool list changes later, use **Refresh** in the plugin settings.
+Try the [chat examples](../README.md#use-skillbridge-in-chatgpt).
+
+## Optional custom instruction
+
+The plugin mention works without a custom instruction. To try the optional
+plain-text convention, add this example in ChatGPT's personalization settings.
+See [invocation caveats](verification.md#known-limitations).
+
+```text
+When my message starts with /skillbridge or mentions the SkillBridge plugin, use the plugin.
+If the first word is a known exact skill name, call load_skill with that name and use its instructions for the task or current conversation.
+Otherwise, call list_skills and choose relevant skills from their descriptions for the task or current conversation. Load each chosen skill. If none fit, answer normally.
+Call read_reference only for a supporting file that a loaded skill asks for.
+Apply the skill instructions for this reply only.
+```

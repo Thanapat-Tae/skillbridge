@@ -1,0 +1,62 @@
+# Verification
+
+These are the recorded checks for v0.1.0. They used Windows 11, Python 3.13,
+and `tunnel-client` v0.0.21.
+
+## Local checks
+
+These results came from direct tool output.
+
+| Check | Recorded result |
+|---|---|
+| Automated tests, run against a fresh clone through a real MCP stdio client | 11 passed |
+| MCP tool surface | Exactly three tools, all marked `readOnlyHint: true` |
+| Skill behavior | Exact-name loading, configured root precedence, and frontmatter validation verified |
+| Path security | Rejection of `..`, absolute, drive, UNC and device paths, alternate data streams, symlinks, junctions, and hard links verified |
+| File size | 256 KiB limit verified |
+| Fresh installation | `tunnel-client` launched SkillBridge and completed the MCP handshake |
+
+## Live ChatGPT integration
+
+These results were observed in ChatGPT tool activity.
+
+| Check | Recorded result |
+|---|---|
+| Secure MCP Tunnel | Verified a live connection from ChatGPT to SkillBridge |
+| `list_skills()` | Returned 99 installed skills and one expected error for a folder without `SKILL.md` |
+| `load_skill(name)` | Loaded two exact-name skills, including the synthetic `tidecode` skill |
+| `read_reference(name, path)` | Retrieved a real skill's supporting file under `references/` by relative path |
+| Skill application | `tidecode` produced the expected encoded outputs |
+| Explicit invocation | Verified by selecting `@SkillBridge` in chat |
+
+In a separate ordinary chat, ChatGPT reported that it retrieved and applied
+`caveman`. That chat's underlying tool result was not inspected. Use the chat's
+tool activity when you need to confirm whether a call occurred.
+
+## Known limitations
+
+| Area | Status |
+|---|---|
+| Plain-text `/skillbridge` without a plugin mention | Unverified. It may fail to invoke the plugin. [Verified invocation](../README.md#use-skillbridge-in-chatgpt) |
+| Automatic selection using `list_skills` descriptions without a named skill | Unverified end to end |
+| Offline `tunnel-client dev proxy` | The MCP handshake completes, but the connection closes after `initialize` and subsequent calls fail. The cause is unresolved. The live tunnel worked independently. Use local stdio for offline checks. |
+| Availability | Requires ChatGPT on the web. Custom MCP servers are unavailable in the mobile apps. Plans and workspace availability vary. [Requirements](installation.md#requirements) |
+| Local access | The computer hosting SkillBridge must stay on with `tunnel-client run` active. |
+
+OpenAI's documented tunnel defaults include 600 requests per minute per
+tunnel, a 10 MiB maximum request or response, and a 120-second request deadline.
+[OpenAI Secure MCP Tunnel guide](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)
+
+## Run the local tests
+
+From the repository directory, install the test extra into the same virtual
+environment used by SkillBridge, then run pytest. These commands use no live
+tunnel or personal skill library.
+
+```powershell
+uv pip install --python .\.venv\Scripts\python.exe '.[dev]'
+.\.venv\Scripts\python.exe -m pytest
+```
+
+Windows may skip the symlink test if the account lacks symlink creation
+privileges. Enable Windows Developer Mode to run that test.
