@@ -210,8 +210,11 @@ Try the [chat examples](../README.md#use-skillbridge-in-chatgpt).
 
 ## Optional custom instruction
 
-The plugin mention works without a custom instruction. To try the optional
-plain-text convention, add this example in ChatGPT's personalization settings.
+The plugin mention works without a custom instruction. The optional plain-text
+convention is interpreted when SkillBridge is available; it does not activate
+the plugin by itself reliably. Standalone invocation was reported unsuccessful
+on the owner's account. Select the plugin before using the convention. To try
+it, add this example in ChatGPT's personalization settings.
 See [invocation caveats](verification.md#known-limitations).
 
 ```text
