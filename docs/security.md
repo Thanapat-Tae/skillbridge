@@ -51,6 +51,13 @@ and local paths.
 
 ## Data and skill trust
 
+When ChatGPT calls `list_skills()`, the complete catalog of usable skill names
+and descriptions from the authorized roots is sent to ChatGPT, subject to root
+precedence and deduplication. It also reports manifest or metadata errors for
+skill folders it can resolve. It does not include skill bodies or supporting
+files. Keep sensitive information out of names and descriptions, even for
+skills you do not intend to load.
+
 Treat anything in an authorized skill as material that may be sent to OpenAI
 when ChatGPT uses it. Keep passwords, credentials, and personal data out of
 skill files. Only authorize skills you trust. A malicious skill can steer
@@ -61,5 +68,13 @@ ChatGPT's answers through its instructions.
 Keep the runtime API key in a password manager and pass it through
 `CONTROL_PLANE_API_KEY` for the client session. Keep it out of command lines
 and files. The YAML profile stores the tunnel ID and references the
-environment variable. Keep tunnel IDs, API keys, profiles, and real skill
-folders out of Git. [Runtime API key setup](installation.md#create-a-runtime-api-key)
+environment variable.
+
+When `tunnel-client` launches SkillBridge over stdio using its configured
+MCP command, the child inherits the client's process environment. This can
+include `CONTROL_PLANE_API_KEY` when it is set in that environment. The
+inheritance is local to the process launch. SkillBridge's MCP tools do not
+return the process environment or forward it to ChatGPT.
+
+Keep tunnel IDs, API keys, profiles, and real skill folders out of Git.
+[Runtime API key setup](installation.md#create-a-runtime-api-key)

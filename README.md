@@ -6,14 +6,18 @@ Use your existing `SKILL.md` skills in ordinary ChatGPT conversations.
 SkillBridge runs a small read-only server on your computer. You choose which
 skill folders it can read. [Model Context Protocol (MCP)](https://modelcontextprotocol.io)
 
-## What you can do
+## What works in ChatGPT
 
-- Name a skill and ask ChatGPT to apply it to a task.
-- Ask ChatGPT to pick a skill based on the available descriptions.
-- Let ChatGPT read a supporting file when the loaded skill calls for one.
+- **Verified in an ordinary web chat:** selecting **@SkillBridge**, listing skill
+  names and descriptions, loading a named skill, reading a supporting file, and
+  applying a synthetic skill to a task.
+- **Unverified end to end:** asking ChatGPT to choose a skill based on the catalog
+  without naming one, and invoking the plugin with plain-text
+  `/skillbridge` without an @mention.
 
-ChatGPT chooses and applies skills. SkillBridge serves metadata and files through
-OpenAI's Secure MCP Tunnel, which uses an outbound connection.
+ChatGPT handles skill selection and application. SkillBridge serves metadata and
+files through OpenAI's Secure MCP Tunnel, which uses an outbound connection.
+See the [recorded verification](docs/verification.md#live-chatgpt-integration).
 
 ### Available tools
 
@@ -59,7 +63,7 @@ ChatGPT should call `load_skill` for `caveman` and answer using those instructio
 The [example skill](docs/installation.md#prepare-a-skill-folder) asks it to end its
 answer with `UGH-42`, which gives you a quick way to check the result.
 
-### Ask ChatGPT to choose a skill
+### Try automatic skill selection
 
 ```text
 @SkillBridge Pick a relevant skill and explain this code:
