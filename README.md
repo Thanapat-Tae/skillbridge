@@ -65,6 +65,7 @@ Tested on Windows 11 with Python 3.13 and `tunnel-client` v0.0.21.
 | Secure MCP Tunnel connection between ChatGPT and SkillBridge | Verified |
 | `list_skills()` on a real skill library | Verified: returned 99 installed skills, plus one expected `errors` entry for a folder without `SKILL.md` |
 | `load_skill(name)` for exact names | Verified for two skills, including the synthetic `tidecode` test skill |
+| `read_reference(name, path)` for a supporting file | Verified: retrieved a real skill's file under `references/` by relative path |
 | ChatGPT applying a loaded skill | Verified: `tidecode` produced the expected encoded outputs |
 | Explicit invocation by mentioning the plugin (`@SkillBridge`) | Verified |
 
@@ -80,7 +81,7 @@ Tested on Windows 11 with Python 3.13 and `tunnel-client` v0.0.21.
 |---|---|
 | Plain-text `/skillbridge …` messages without mentioning the plugin | Not verified; see [step 6](#6-use-skills-in-chatgpt) |
 | Tool calls after the handshake through the offline `tunnel-client dev proxy` | Unresolved: the connection closes after `initialize`. The live tunnel isn't affected. |
-| `read_reference` from ChatGPT | Not yet exercised live; covered by local tests |
+| Automatic skill selection, where ChatGPT chooses a skill from the `list_skills` descriptions without being given a name | Not verified |
 
 ## Requirements
 
