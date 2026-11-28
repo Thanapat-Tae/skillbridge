@@ -84,7 +84,12 @@ def reference_parts(path: str) -> tuple[str, ...]:
     return parts
 
 
-def find_skill(roots: tuple[Path, ...], name: str) -> Path:
+def find_skill(
+    roots: tuple[Path, ...],
+    name: str,
+    *,
+    names_by_root: dict[Path, set[str]] | None = None,
+) -> Path:
     if not SKILL_NAME.fullmatch(name):
         raise SkillError("Invalid skill name")
     if os.name == "nt" and WINDOWS_DEVICE.fullmatch(name):
@@ -94,7 +99,11 @@ def find_skill(roots: tuple[Path, ...], name: str) -> Path:
         try:
             skill = resolve_plain_path(root / name, root)
             # POSIX resolution can retain the input spelling on case-insensitive volumes.
-            exact = skill.name == name if os.name == "nt" else name in os.listdir(root)
+            if os.name == "nt":
+                exact = skill.name == name
+            else:
+                names = os.listdir(root) if names_by_root is None else names_by_root[root]
+                exact = name in names
             if exact and skill.is_dir():
                 return skill
         except (FileNotFoundError, NotADirectoryError):

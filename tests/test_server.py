@@ -31,8 +31,8 @@ def library(tmp_path):
 
     outside = tmp_path / "outside"
     (outside / "private-skill").mkdir(parents=True)
-    (outside / "private-skill" / "SKILL.md").write_text("Private fixture", encoding="utf-8")
-    (outside / "secret.txt").write_text("Private fixture", encoding="utf-8")
+    (outside / "private-skill" / "SKILL.md").write_text("---\nname: linked-skill\ndescription: Private fixture\n---\n", encoding="utf-8")
+    (outside / "secret.txt").write_text("---\nname: linked-manifest\ndescription: Private fixture\n---\n", encoding="utf-8")
     return first, second, outside
 
 
@@ -76,7 +76,9 @@ def test_stdio_tool_contract_and_retrieval(library):
 
     async def checks(session):
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}
-        assert set(tools) == {"load_skill", "read_reference"}
+        assert set(tools) == {"load_skill", "read_reference", "list_skills"}
+        assert tools["list_skills"].annotations.readOnlyHint is True
+        assert tools["list_skills"].inputSchema["properties"] == {}
         for name, required in (("load_skill", ["name"]), ("read_reference", ["name", "path"])):
             assert tools[name].annotations.readOnlyHint is True
             assert tools[name].inputSchema["required"] == required
@@ -141,6 +143,10 @@ def test_symlink_escape_is_rejected(library):
             await expect_error(session, "read_reference", {"name": "example", "path": path},
                                "Unauthorized path")
 
+        catalog = await get_catalog(session)
+        assert "Private fixture" not in str(catalog)
+        assert catalog["skills"] == []
+
     run_client([first], checks)
 
 
@@ -159,16 +165,32 @@ def test_windows_junction_escape_is_rejected(library):
         await expect_error(session, "read_reference",
                            {"name": "example", "path": "linked-dir/secret.txt"}, "Unauthorized path")
 
+        catalog = await get_catalog(session)
+        assert "Private fixture" not in str(catalog)
+        assert catalog["skills"] == []
+
+        first.rename(first.with_name("original-root"))
+        subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(first), str(outside)],
+                       check=True, capture_output=True)
+        await expect_error(session, "list_skills", {}, "Could not list an authorized skill root")
+
     run_client([first], checks)
 
 
 def test_hard_link_escape_is_rejected(library):
     first, _, outside = library
     os.link(outside / "secret.txt", first / "example" / "hard-link.txt")
+    (first / "linked-manifest").mkdir()
+    os.link(outside / "secret.txt", first / "linked-manifest" / "SKILL.md")
 
     async def checks(session):
         await expect_error(session, "read_reference",
                            {"name": "example", "path": "hard-link.txt"}, "Unauthorized path")
+
+        catalog = await get_catalog(session)
+        assert "Private fixture" not in str(catalog)
+        assert catalog["skills"] == []
+        assert {"name": "linked-manifest", "error": "Unauthorized path"} in catalog["errors"]
 
     run_client([first], checks)
 
@@ -182,3 +204,74 @@ def test_missing_configuration_fails_on_startup():
     assert result.returncode != 0
     assert result.stdout == ""
     assert "Set SKILLBRIDGE_ROOTS" in result.stderr
+
+
+async def get_catalog(session):
+    result = await session.call_tool("list_skills", {})
+    assert not result.isError, result.content
+    return result.structuredContent
+
+
+def write_manifest(root, directory, content):
+    skill = root / directory
+    skill.mkdir(parents=True, exist_ok=True)
+    (skill / "SKILL.md").write_bytes(content.encode("utf-8"))
+
+
+def test_list_skills_extracts_metadata_in_name_order_with_root_precedence(tmp_path):
+    tmp_path = tmp_path.resolve()
+    first, second = tmp_path / "first", tmp_path / "second"
+    write_manifest(first, "zebra", "---\r\nname: zebra\r\ndescription: >-\r\n"
+                   "  A folded\r\n  description.\r\nextra: ignored\r\n---\r\nPrivate body")
+    write_manifest(first, "shared", "---\nname: shared\ndescription: First root\n---")
+    write_manifest(second, "shared", "---\nname: shared\ndescription: Second root\n---")
+    write_manifest(second, "alpha", "\ufeff---\nname: alpha\ndescription: 'A: café'\n---\n")
+    write_manifest(first, "Invalid", "---\nname: invalid\ndescription: Wrong case\n---")
+    (first / "ordinary-file").touch()
+
+    async def checks(session):
+        expected = {
+            "skills": [
+                {"name": "alpha", "description": "A: café"},
+                {"name": "shared", "description": "First root"},
+                {"name": "zebra", "description": "A folded description."},
+            ],
+            "errors": [],
+        }
+        assert await get_catalog(session) == expected
+        assert await get_catalog(session) == expected
+
+    run_client([first, second], checks)
+
+
+def test_list_skills_reports_metadata_errors_without_falling_back(tmp_path):
+    tmp_path = tmp_path.resolve()
+    first, second = tmp_path / "first", tmp_path / "second"
+    write_manifest(first, "bad-yaml", "---\nname: bad-yaml\ndescription: [secret\n---\n")
+    write_manifest(first, "duplicate", "---\nname: duplicate\ndescription: one\ndescription: two\n---")
+    write_manifest(first, "mismatch", "---\nname: different\ndescription: Some text\n---")
+    write_manifest(first, "no-description", "---\nname: no-description\n---")
+    write_manifest(first, "no-header", "# Instructions only")
+    write_manifest(first, "no-name", "---\ndescription: Some text\n---")
+    write_manifest(first, "no-terminator", "---\nname: no-terminator\ndescription: Some text")
+    write_manifest(first, "wrong-type", "---\nname: wrong-type\ndescription: [a, b]\n---")
+    write_manifest(second, "bad-yaml", "---\nname: bad-yaml\ndescription: Shadowed\n---")
+    (first / "missing-file").mkdir()
+
+    async def checks(session):
+        assert await get_catalog(session) == {
+            "skills": [],
+            "errors": [
+                {"name": "bad-yaml", "error": "Malformed frontmatter"},
+                {"name": "duplicate", "error": "Duplicate frontmatter description"},
+                {"name": "mismatch", "error": "Frontmatter name must match the skill directory"},
+                {"name": "missing-file", "error": "SKILL.md not found"},
+                {"name": "no-description", "error": "Missing frontmatter description"},
+                {"name": "no-header", "error": "Missing frontmatter"},
+                {"name": "no-name", "error": "Missing frontmatter name"},
+                {"name": "no-terminator", "error": "Unterminated frontmatter"},
+                {"name": "wrong-type", "error": "Frontmatter description must be a non-empty string"},
+            ],
+        }
+
+    run_client([first, second], checks)

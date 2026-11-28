@@ -1,28 +1,37 @@
 # SkillBridge
 
-Load an existing `SKILL.md` into an ordinary ChatGPT conversation through a connected MCP plugin.
+Use existing skills in an ordinary ChatGPT conversation through a connected MCP plugin.
 
-```text
-/SkillBridge caveman
-/SkillBridge pessimist Review this approach.
-```
+| Convention | ChatGPT behavior |
+|---|---|
+| `/skillbridge` | Select relevant skills for the current conversation. |
+| `/skillbridge <task>` | Select relevant skills for the specified task. |
+| `/skillbridge <skill-name> [task]` | Apply the exact named skill to the task or conversation. |
 
-`/SkillBridge` is a user convention, not a native ChatGPT slash command. A short global custom instruction asks ChatGPT to call the SkillBridge tool when the convention appears, then apply the returned skill to the rest of the message.
-
-## Status
-
-The local MCP stdio server exposes the two tools below.
+A custom instruction can teach ChatGPT these chat conventions. For automatic
+selection, ChatGPT calls `list_skills()`, chooses from the descriptions, and
+loads the selected skills. A known, exact skill name at the start takes
+precedence over task text. The MCP server supplies metadata and files.
 
 ## Scope
 
-The MVP exposes exactly two read-only tools:
+The local MCP stdio server exposes exactly three read-only tools:
 
 | Tool | Behaviour |
 |---|---|
+| `list_skills()` | List skill names and descriptions from YAML frontmatter |
 | `load_skill(name)` | Exact-name lookup and read of `<root>/<name>/SKILL.md` |
 | `read_reference(name, path)` | Read one supporting file inside that same skill directory |
 
-Out of scope: search, listing, discovery, editing, installation, execution, synchronization and cross-client compatibility. See [docs/proposal.md](docs/proposal.md).
+`list_skills()` returns a `skills` array of `name` and `description` objects,
+plus an `errors` array with a `name` and an error message for each readable
+skill directory whose manifest is missing, unreadable or has invalid metadata.
+Both arrays are sorted by name. The first matching directory takes precedence
+even when its metadata is unusable. Unsafe directories are excluded.
+
+Skill selection is handled by ChatGPT. Server-side ranking, search, editing,
+installation, execution and synchronization are outside the MVP scope.
+See [docs/proposal.md](docs/proposal.md).
 
 ## Architecture
 
@@ -66,7 +75,10 @@ or colons on macOS and Linux. Roots are checked in order and the first matching
 skill directory wins.
 
 Each root contains skill directories as direct children. A skill directory
-contains a UTF-8 `SKILL.md` and any supporting files. Pass relative reference
+contains a UTF-8 `SKILL.md` and any supporting files. For listing, start the
+manifest with YAML frontmatter delimited by `---` lines. Include a `name`
+matching the directory exactly and a non-empty string `description`.
+Pass relative reference
 paths such as `docs/guide.md`. Keep authorized roots and their parents under
 operator control, and grant the server only the filesystem access it needs.
 

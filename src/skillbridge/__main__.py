@@ -8,6 +8,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
+from .catalog import SkillCatalog, list_skill_metadata
 from .library import SkillError, configured_roots, find_skill, read_text, reference_parts, skill_file
 
 
@@ -33,6 +34,14 @@ def create_server(roots: tuple[Path, ...]) -> FastMCP:
             skill = find_skill(roots, name)
             skill_file(skill, ("SKILL.md",), "SKILL.md not found")
             return read_text(skill_file(skill, parts, "Reference not found"), "Reference not found")
+        except SkillError as error:
+            raise ToolError(str(error)) from None
+
+    @server.tool(annotations=annotations)
+    def list_skills() -> SkillCatalog:
+        """List available skill names and descriptions for client-side selection."""
+        try:
+            return list_skill_metadata(roots)
         except SkillError as error:
             raise ToolError(str(error)) from None
 
