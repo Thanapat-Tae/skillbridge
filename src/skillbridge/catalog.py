@@ -29,7 +29,7 @@ class SkillCatalog:
     errors: list[SkillMetadataError]
 
 
-def frontmatter_metadata(name: str, text: str) -> SkillMetadata:
+def frontmatter_metadata(name: str, text: str) -> tuple[SkillMetadata, bool]:
     lines = StringIO(text, newline=None)
     if lines.readline().removeprefix("\ufeff").rstrip("\n") != "---":
         raise SkillError("Missing frontmatter")
@@ -53,12 +53,23 @@ def frontmatter_metadata(name: str, text: str) -> SkillMetadata:
 
     fields: dict[str, str] = {}
     for key, value in document.value:
-        if not isinstance(key, ScalarNode) or key.value not in ("name", "description"):
+        if not isinstance(key, ScalarNode) or key.value not in (
+            "name", "description", "disable-model-invocation",
+        ):
             continue
         field = key.value
         if field in fields:
             raise SkillError(f"Duplicate frontmatter {field}")
-        if (
+        if field == "disable-model-invocation":
+            # SafeLoader also treats YAML 1.1 spellings such as yes and on as booleans.
+            if (
+                not isinstance(value, ScalarNode)
+                or value.tag != "tag:yaml.org,2002:bool"
+                or value.style is not None
+                or value.value not in ("true", "True", "TRUE", "false", "False", "FALSE")
+            ):
+                raise SkillError("Frontmatter disable-model-invocation must be true or false")
+        elif (
             not isinstance(value, ScalarNode)
             or value.tag != "tag:yaml.org,2002:str"
             or not value.value.strip()
@@ -71,7 +82,8 @@ def frontmatter_metadata(name: str, text: str) -> SkillMetadata:
             raise SkillError(f"Missing frontmatter {field}")
     if fields["name"] != name:
         raise SkillError("Frontmatter name must match the skill directory")
-    return SkillMetadata(name, fields["description"].strip())
+    manual_only = fields.get("disable-model-invocation", "false").lower() == "true"
+    return SkillMetadata(name, fields["description"].strip()), manual_only
 
 
 def list_skill_metadata(roots: tuple[Path, ...]) -> SkillCatalog:
@@ -94,8 +106,9 @@ def list_skill_metadata(roots: tuple[Path, ...]) -> SkillCatalog:
 
         try:
             manifest = skill_file(skill, ("SKILL.md",), "SKILL.md not found")
-            metadata = frontmatter_metadata(name, read_text(manifest, "SKILL.md not found"))
-            catalog.skills.append(metadata)
+            metadata, manual_only = frontmatter_metadata(name, read_text(manifest, "SKILL.md not found"))
+            if not manual_only:
+                catalog.skills.append(metadata)
         except SkillError as error:
             catalog.errors.append(SkillMetadataError(name, str(error)))
     return catalog

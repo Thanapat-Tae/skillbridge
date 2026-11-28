@@ -36,8 +36,11 @@ authorized skill folders. Stop the client when you finish using it.
   file**, including catalog reads.
 - References must be relative paths inside the chosen skill directory.
   Traversal with `..`, absolute paths, drive letters, UNC paths, device names,
-  and alternate data streams are rejected. On typical Windows filesystems
-  references are case-insensitive. Skill names must match exactly.
+  and alternate data streams are rejected. `read_reference` also rejects any
+  file or directory segment beginning with `.`, such as `.env` or `.git`.
+  This is a filename rule and does not detect secrets. Keep credentials out
+  of all skill roots. On typical Windows filesystems references are
+  case-insensitive. Skill names must match exactly.
 - Resolved paths must remain within the authorized skill directory.
   SkillBridge rejects symlinks, junctions, hard links, and other reparse
   points, even when they target files inside the skill folder. This includes
@@ -51,12 +54,19 @@ and local paths.
 
 ## Data and skill trust
 
-When ChatGPT calls `list_skills()`, the complete catalog of usable skill names
-and descriptions from the authorized roots is sent to ChatGPT, subject to root
-precedence and deduplication. It also reports manifest or metadata errors for
-skill folders it can resolve. It does not include skill bodies or supporting
-files. Keep sensitive information out of names and descriptions, even for
-skills you do not intend to load.
+When ChatGPT calls `list_skills()`, it receives the discoverable skill names
+and descriptions from the authorized roots, subject to root precedence and
+deduplication. A valid `disable-model-invocation: true` omits the winning
+skill's name and description without falling back to a copy in a later root.
+The catalog reports manifest or metadata errors for skill folders it can
+resolve. A malformed manual-only flag can therefore expose the name in
+`errors`, with no description. The catalog does not include skill bodies or
+supporting files. Keep sensitive information out of names and descriptions.
+
+| Mechanism | Type | Guarantee and limits |
+|---|---|---|
+| Catalog omission | Enforced for discovery | A valid manual-only entry is absent from `skills` and `errors`. Exact-name access through `load_skill` and `read_reference` remains available. SkillBridge cannot tell who selected the name. |
+| ChatGPT instruction | Advisory | ChatGPT is told to load a manual-only skill only on an explicit request to use it by exact name. The instruction cannot guarantee model compliance. |
 
 Treat anything in an authorized skill as material that may be sent to OpenAI
 when ChatGPT uses it. Keep passwords, credentials, and personal data out of
