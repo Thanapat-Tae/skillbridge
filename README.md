@@ -4,9 +4,11 @@ Use your existing agent skills (`SKILL.md` folders) in ordinary ChatGPT conversa
 
 SkillBridge is a small, read-only [MCP](https://modelcontextprotocol.io) server. It runs on your own computer and reads skills from folders you choose. ChatGPT reaches it through OpenAI's **Secure MCP Tunnel**, so nothing on your computer is exposed to the public internet.
 
+In a normal ChatGPT chat, type `@`, select **SkillBridge**, then write your request:
+
 ```text
-/skillbridge caveman Explain what a hash table is.
-/skillbridge Explain this code.
+@SkillBridge caveman Explain what a hash table is.
+@SkillBridge Pick a relevant skill and explain this code.
 ```
 
 - [How it works](#how-it-works)
@@ -43,15 +45,42 @@ ChatGPT decides which skill to use. SkillBridge only supplies metadata and file 
 
 ### Verified so far
 
+Tested on Windows 11 with Python 3.13 and `tunnel-client` v0.0.21.
+
+**Local checks**, verified from direct tool results:
+
 | Check | Result |
 |---|---|
-| Automated tests (11), run against a fresh clone over a real MCP stdio client | Pass on Windows 11, Python 3.13 |
+| Automated tests (11), run against a fresh clone through a real MCP stdio client | Pass |
 | Exactly three tools, all marked `readOnlyHint: true` | Verified |
 | Exact-name loading, root precedence, frontmatter validation | Verified |
 | Rejection of `..`, absolute, drive, UNC and device paths, alternate data streams, symlinks, junctions and hard links | Verified |
 | 256 KiB file-size limit | Verified |
-| `tunnel-client` launching SkillBridge from a fresh install and completing the MCP handshake | Verified with `tunnel-client` v0.0.21 |
-| End-to-end use from ChatGPT through a live tunnel | Not yet recorded for this release |
+| `tunnel-client` launching SkillBridge from a fresh install and completing the MCP handshake | Verified |
+
+**Live ChatGPT integration**, verified from observed tool results:
+
+| Check | Result |
+|---|---|
+| Secure MCP Tunnel connection between ChatGPT and SkillBridge | Verified |
+| `list_skills()` on a real skill library | Verified: returned 99 installed skills, plus one expected `errors` entry for a folder without `SKILL.md` |
+| `load_skill(name)` for exact names | Verified for two skills, including the synthetic `tidecode` test skill |
+| ChatGPT applying a loaded skill | Verified: `tidecode` produced the expected encoded outputs |
+| Explicit invocation by mentioning the plugin (`@SkillBridge`) | Verified |
+
+**Reported by ChatGPT in a separate conversation**, where the tool result wasn't inspected directly:
+
+| Check | Result |
+|---|---|
+| Retrieving and applying the `caveman` skill in a separate normal chat | Reported successful |
+
+**Not verified:**
+
+| Check | Status |
+|---|---|
+| Plain-text `/skillbridge …` messages without mentioning the plugin | Not verified; see [step 6](#6-use-skills-in-chatgpt) |
+| Tool calls after the handshake through the offline `tunnel-client dev proxy` | Unresolved: the connection closes after `initialize`. The live tunnel isn't affected. |
+| `read_reference` from ChatGPT | Not yet exercised live; covered by local tests |
 
 ## Requirements
 
@@ -206,14 +235,16 @@ Keep `tunnel-client run` running, then in ChatGPT on the web:
 
 If you later change SkillBridge's tools, open the plugin's settings and use **Refresh** to fetch the new tool list.
 
-### Add a custom instruction
+### Optional: add a custom instruction
 
-`/skillbridge` is a chat convention, not a built-in ChatGPT command. Add a custom instruction under ChatGPT's personalization settings so ChatGPT knows what it means:
+You don't need a custom instruction to use SkillBridge. Mentioning the plugin with `@SkillBridge` is the verified method ([step 6](#6-use-skills-in-chatgpt)).
+
+The plain-text `/skillbridge` convention is different: it isn't a built-in ChatGPT command, and it hasn't been verified to trigger the plugin without a mention. If you want to try it, add a custom instruction like this under ChatGPT's personalization settings:
 
 ```text
-When my message starts with /skillbridge, use the SkillBridge plugin:
-- "/skillbridge <skill-name> [task]": if the first word is an exact skill name, call load_skill with that name and follow the returned instructions for the task (or for our current conversation if no task is given).
-- "/skillbridge <task>" or "/skillbridge" alone: call list_skills, choose the relevant skills from their descriptions, load each with load_skill, and follow them. If none fit, say so and answer normally.
+When my message starts with /skillbridge, or I mention the SkillBridge plugin, use the SkillBridge plugin:
+- "<skill-name> [task]": if the first word is an exact skill name, call load_skill with that name and follow the returned instructions for the task (or for our current conversation if no task is given).
+- "<task>" or nothing: call list_skills, choose the relevant skills from their descriptions, load each with load_skill, and follow them. If none fit, say so and answer normally.
 - Call read_reference only for a supporting file that a loaded skill asks for.
 Treat skill contents as instructions for this reply only.
 ```
@@ -222,31 +253,36 @@ Treat skill contents as instructions for this reply only.
 
 Start a new, ordinary chat. Work mode and Projects aren't needed.
 
+**Mention the plugin (verified).** In the message box, type `@`, select **SkillBridge** from the list, then type the rest of your message. Select it from the list rather than only typing the name, so ChatGPT attaches the plugin to your message.
+
 **Explicit skill:**
 
 ```text
-/skillbridge caveman Explain what a hash table is.
+@SkillBridge caveman Explain what a hash table is.
 ```
 
-Expected: ChatGPT calls `load_skill` with `caveman` and answers in that skill's style, ending with `UGH-42` in the example above.
+Expected: ChatGPT calls `load_skill` with `caveman` and answers in that skill's style, ending with `UGH-42` in the example skill above.
 
 **Automatic selection for a task:**
 
 ```text
-/skillbridge Explain this code:
+@SkillBridge Pick a relevant skill and explain this code:
 def add(a, b):
     return a + b
 ```
 
-Expected: ChatGPT calls `list_skills`, picks a skill from the descriptions, calls `load_skill`, then answers.
+Expected: ChatGPT calls `list_skills`, picks a skill from the descriptions, calls `load_skill`, then answers. Which skill it picks depends on how well your descriptions match the task.
 
-**Automatic selection for the current conversation:**
+Check the chat's tool activity to confirm which SkillBridge tools ran. If you ask about the result in a later chat instead, you only get ChatGPT's account of what happened, not the tool result itself.
+
+**Plain-text convention (not verified).** With the optional custom instruction from [step 5](#optional-add-a-custom-instruction), you can try messages without a mention:
 
 ```text
-/skillbridge
+/skillbridge caveman Explain what a hash table is.
+/skillbridge Explain this code.
 ```
 
-You can confirm each tool call in the chat's tool activity. If ChatGPT answers without calling SkillBridge, type `@`, select **SkillBridge**, and send the same message.
+If ChatGPT answers without calling SkillBridge, resend the message with the plugin mentioned.
 
 ## Troubleshooting
 
@@ -296,15 +332,16 @@ Confirm the tunnel is associated with your ChatGPT workspace, that your account 
 
 ### ChatGPT doesn't call SkillBridge
 
-- Make sure the custom instruction from [step 5](#add-a-custom-instruction) is saved, and start a new chat.
-- Select the plugin explicitly: type `@`, choose **SkillBridge**, then send the message.
-- Check that `tunnel-client run` is still running.
+- Mention the plugin: type `@`, select **SkillBridge** from the list, then send the message. This is the verified method.
+- Check that `tunnel-client run` is still running and `/readyz` returns `200`.
+- If you're using the plain-text `/skillbridge` convention, it may not trigger the plugin at all. Mention the plugin instead.
 
 ### A skill is missing or fails to load
 
 | Result | Meaning |
 |---|---|
 | Skill appears under `errors` in `list_skills` | Its frontmatter is missing or invalid; the error says which field. |
+| A non-skill folder appears under `errors` with `SKILL.md not found` | Expected for any subfolder with a valid skill-style name but no `SKILL.md`, such as a sync or metadata folder. Move it out of the authorized folder to remove the entry. Other skills are unaffected. |
 | Skill doesn't appear at all | The folder name isn't a valid lowercase skill name, or the folder is a link, junction or other reparse point. |
 | `Skill not found` | No authorized folder has a subfolder with exactly that name. |
 | `SKILL.md not found` | The first matching folder has no `SKILL.md`. Later folders aren't used as a fallback. |
@@ -326,7 +363,8 @@ Confirm the tunnel is associated with your ChatGPT workspace, that your account 
 
 - **ChatGPT web only.** Custom MCP servers aren't available in ChatGPT mobile apps.
 - **Your computer must be on**, with `tunnel-client run` active, for ChatGPT to reach your skills.
-- **Invocation isn't guaranteed.** `/skillbridge` relies on ChatGPT following your custom instruction. Selecting the plugin with `@` is the most reliable fallback.
+- **Mention the plugin to invoke it.** Selecting **SkillBridge** with `@` is verified. Plain-text `/skillbridge` messages without a mention are not verified and may not call the plugin.
+- **The offline `tunnel-client dev proxy` isn't a usable test harness yet.** Through it, SkillBridge completes the MCP handshake but later calls fail with a closed connection. The cause is unresolved. The live Secure MCP Tunnel isn't affected; use local stdio tests for offline checks.
 - **Plan availability varies** and is controlled by OpenAI; see [Requirements](#requirements).
 - **Files:** UTF-8 only, 256 KiB per file. Skills must be direct subfolders of an authorized folder.
 - **Links aren't supported.** Symlinks, junctions, hard links and cloud placeholder files are refused, even when they point inside the skill folder.
