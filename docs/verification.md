@@ -47,11 +47,30 @@ Recorded on 2026-11-28 against the operational v0.2.0 installation on the owner'
 
 These five observations meet the planned behavioral checks at the stated evidence levels. They do not prove universal model compliance or establish slash-command invocation without a connected plugin. Catalog omission is enforced by the server; explicit-invocation guidance remains advisory.
 
+## v0.2.1 installer verification
+
+The Windows installer and local launcher were reviewed at commit
+`aceef72e92134c945511b53aa87b85989deca7c9` (PR #7).
+
+- Direct local Windows test run: 22 passed, zero skips.
+- Hosted Windows and Ubuntu CI: both passed ([run 46154370749](https://github.com/Thanapat-Tae/skillbridge/actions/runs/46154370749)).
+- Local regressions covered fresh installation, refusal to overwrite an existing
+  environment, missing prerequisites, uv destination overrides, valid candidate
+  directories, missing/Unicode user profiles, and launcher exit propagation.
+- The independent reviewer reported approval, including successful installation
+  despite a deliberately failed discovery probe, and nonzero status for failed
+  package verification. The reviewer's separate tool activity was not inspected.
+
+On 2026-11-28, the owner reported that standalone plain-text `/skillbridge`
+did not work without selecting the plugin. This observation is account-specific
+and was not independently reproduced. Plugin selection remains the verified
+activation method.
+
 ## Known limitations
 
 | Area | Status |
 |---|---|
-| Plain-text `/skillbridge` without a plugin mention | Unverified. It may fail to invoke the plugin. [Verified invocation](../README.md#use-skillbridge-in-chatgpt) |
+| Plain-text `/skillbridge` without a plugin mention | Reported unsuccessful on the owner's account; not independently reproduced. [Verified invocation](../README.md#use-skillbridge-in-chatgpt) |
 | Automatic selection using `list_skills` descriptions without a named skill | Unverified end to end |
 | Offline `tunnel-client dev proxy` | The MCP handshake completes, but the connection closes after `initialize` and subsequent calls fail. The cause is unresolved. The live tunnel worked independently. Use local stdio for offline checks. |
 | Availability | Requires ChatGPT on the web. Custom MCP servers are unavailable in the mobile apps. Plans and workspace availability vary. [Requirements](installation.md#requirements) |
