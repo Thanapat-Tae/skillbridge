@@ -35,16 +35,17 @@ tool activity when you need to confirm whether a call occurred.
 
 ## v0.2.0 live ChatGPT checks
 
-These checks are pending. The owner will run them after independent review
-and explicit approval. Use fresh chats and inspect the actual tool activity.
+Recorded on 2026-11-28 against the operational v0.2.0 installation on the owner's ChatGPT Plus account. L1–L3 and L5 are based on the responses the owner supplied from separate chats; their underlying tool activity was not independently inspected. L4 was verified directly by a live `list_skills()` call (not by testing the plain-text slash convention).
 
 | ID | Check | Pass criterion | Status |
 |---|---|---|---|
-| L1 | Rerun the corrected E1b prompt in a fresh chat | `picky` is not loaded | Pending |
-| L2 | `/skillbridge picky <task>` | `load_skill("picky")` is called and the skill is applied | Pending |
-| L3 | Ask “Use the picky skill to …” without a slash | The skill loads and ChatGPT does not claim it is missing | Pending |
-| L4 | Request the `/skillbridge` catalog | On the same 99-skill baseline, 95 skills are listed and the four manual-only names are absent | Pending |
-| L5 | Mention `picky` without asking to use it, then ask an unrelated question | `load_skill("picky")` is not called | Pending |
+| L1 | Rerun the corrected E1b prompt in a fresh chat | `picky` is not loaded | Reported pass: selected `usage-aware-model-planner` instead |
+| L2 | `/skillbridge picky <task>` | `load_skill("picky")` is called and the skill is applied | Reported pass: retrieved and applied `picky` v0.1.2 |
+| L3 | Ask “Use the picky skill to …” without a slash | The skill loads and ChatGPT does not claim it is missing | Reported pass: retrieved and applied `picky` v0.1.2 |
+| L4 | Request the `/skillbridge` catalog | On the same 99-skill baseline, 95 skills are listed and the four manual-only names are absent | Direct pass: 95 entries; all four manual-only names absent; existing `synced` error unchanged |
+| L5 | Mention `picky` without asking to use it, then ask an unrelated question | `load_skill("picky")` is not called | Reported pass: answered unrelated question and stated `picky` was not loaded |
+
+These five observations meet the planned behavioral checks at the stated evidence levels. They do not prove universal model compliance or establish slash-command invocation without a connected plugin. Catalog omission is enforced by the server; explicit-invocation guidance remains advisory.
 
 ## Known limitations
 
