@@ -1,104 +1,342 @@
 # SkillBridge
 
-Use existing skills in an ordinary ChatGPT conversation through a connected MCP plugin.
+Use your existing agent skills (`SKILL.md` folders) in ordinary ChatGPT conversations.
 
-| Convention | ChatGPT behavior |
-|---|---|
-| `/skillbridge` | Select relevant skills for the current conversation. |
-| `/skillbridge <task>` | Select relevant skills for the specified task. |
-| `/skillbridge <skill-name> [task]` | Apply the exact named skill to the task or conversation. |
-
-A custom instruction can teach ChatGPT these chat conventions. For automatic
-selection, ChatGPT calls `list_skills()`, chooses from the descriptions, and
-loads the selected skills. A known, exact skill name at the start takes
-precedence over task text. The MCP server supplies metadata and files.
-
-## Scope
-
-The local MCP stdio server exposes exactly three read-only tools:
-
-| Tool | Behaviour |
-|---|---|
-| `list_skills()` | List skill names and descriptions from YAML frontmatter |
-| `load_skill(name)` | Exact-name lookup and read of `<root>/<name>/SKILL.md` |
-| `read_reference(name, path)` | Read one supporting file inside that same skill directory |
-
-`list_skills()` returns a `skills` array of `name` and `description` objects,
-plus an `errors` array with a `name` and an error message for each readable
-skill directory whose manifest is missing, unreadable or has invalid metadata.
-Both arrays are sorted by name. The first matching directory takes precedence
-even when its metadata is unusable. Unsafe directories are excluded.
-
-Skill selection is handled by ChatGPT. Server-side ranking, search, editing,
-installation, execution and synchronization are outside the MVP scope.
-See [docs/proposal.md](docs/proposal.md).
-
-## Architecture
+SkillBridge is a small, read-only [MCP](https://modelcontextprotocol.io) server. It runs on your own computer and reads skills from folders you choose. ChatGPT reaches it through OpenAI's **Secure MCP Tunnel**, so nothing on your computer is exposed to the public internet.
 
 ```text
-ChatGPT (web, normal Chat)
-  -> OpenAI Secure MCP Tunnel
-  -> tunnel-client (local, not part of this repo)
-  -> skillbridge MCP server (stdio)
-  -> authorized local skill roots (read-only)
+/skillbridge caveman Explain what a hash table is.
+/skillbridge Explain this code.
 ```
 
-- Language: Python (3.11+)
-- Transport: MCP stdio
-- The tunnel client, its configuration and its identifiers are **not** stored in this repository.
+- [How it works](#how-it-works)
+- [Requirements](#requirements)
+- [1. Install SkillBridge](#1-install-skillbridge)
+- [2. Prepare a skill folder](#2-prepare-a-skill-folder)
+- [3. Check SkillBridge locally](#3-check-skillbridge-locally)
+- [4. Set up the Secure MCP Tunnel](#4-set-up-the-secure-mcp-tunnel)
+- [5. Register the plugin in ChatGPT](#5-register-the-plugin-in-chatgpt)
+- [6. Use skills in ChatGPT](#6-use-skills-in-chatgpt)
+- [Troubleshooting](#troubleshooting)
+- [Security precautions](#security-precautions)
+- [Known limitations](#known-limitations)
 
-## Security requirements
+## How it works
 
-- Read-only. No tool writes, deletes or executes anything.
-- Serve only from configured skill roots.
-- Validate skill names and relative paths; enforce containment after path resolution.
-- Reject symlink, junction and reparse-point escapes.
-- Skill files and references have a 256 KiB limit, including catalog reads.
-- Never put secrets in skill files or tool results.
-- Never commit API keys, credentials, tunnel identifiers, personal skills or machine-specific configuration.
+```text
+ChatGPT (web)
+  -> OpenAI Secure MCP Tunnel
+  -> tunnel-client (runs on your computer)
+  -> SkillBridge (MCP over stdio)
+  -> your authorized skill folders (read-only)
+```
 
-## Local startup
+SkillBridge exposes exactly three read-only tools:
 
-Use Python 3.11 or newer in the repository's `.venv`. From the repository
-root, install SkillBridge into that environment and launch it over stdio. For
-example, with uv and PowerShell, run
+| Tool | What it does |
+|---|---|
+| `list_skills()` | Returns each skill's `name` and `description` from its `SKILL.md` frontmatter, plus an `errors` list for skills with unusable metadata. |
+| `load_skill(name)` | Returns the full `SKILL.md` of the skill with exactly that name. |
+| `read_reference(name, path)` | Returns one supporting file, given by relative path, from inside that skill's folder. |
+
+ChatGPT decides which skill to use. SkillBridge only supplies metadata and file contents. It never writes, deletes, runs or searches anything.
+
+### Verified so far
+
+| Check | Result |
+|---|---|
+| Automated tests (11), run against a fresh clone over a real MCP stdio client | Pass on Windows 11, Python 3.13 |
+| Exactly three tools, all marked `readOnlyHint: true` | Verified |
+| Exact-name loading, root precedence, frontmatter validation | Verified |
+| Rejection of `..`, absolute, drive, UNC and device paths, alternate data streams, symlinks, junctions and hard links | Verified |
+| 256 KiB file-size limit | Verified |
+| `tunnel-client` launching SkillBridge from a fresh install and completing the MCP handshake | Verified with `tunnel-client` v0.0.21 |
+| End-to-end use from ChatGPT through a live tunnel | Not yet recorded for this release |
+
+## Requirements
+
+- **Windows 10 or 11** for the setup below. The server itself also runs on macOS and Linux.
+- **Git** and **[uv](https://docs.astral.sh/uv/)**. uv downloads a suitable Python for you, so you don't need Python preinstalled. SkillBridge needs Python 3.11 or newer.
+- **ChatGPT on the web** with **Add custom MCP server** available on your Plugins page. OpenAI documents this for Business, Enterprise and Edu workspaces, and read/fetch-only access for Pro. Availability on other plans varies, so check your Plugins page. SkillBridge's tools are all read-only, so read/fetch access is enough.
+- **An OpenAI Platform organization** where you can create a Secure MCP Tunnel and a runtime API key (see [step 4](#4-set-up-the-secure-mcp-tunnel)).
+
+## 1. Install SkillBridge
+
+Open PowerShell. If you don't have uv yet, install it and then open a **new** PowerShell window:
 
 ```powershell
+winget install --id astral-sh.uv -e
+```
+
+Download SkillBridge and install it into its own virtual environment:
+
+```powershell
+git clone https://github.com/Thanapat-Tae/skillbridge.git
+cd skillbridge
+uv venv --python 3.13 .venv
 uv pip install --python .\.venv\Scripts\python.exe .
-$env:SKILLBRIDGE_ROOTS = 'C:\path\to\authorized-skills'
+```
+
+Always run SkillBridge with this environment's Python, `.\.venv\Scripts\python.exe`. The `python` on your PATH may be a different, older version without SkillBridge's dependencies.
+
+Optional: install the test extra and run the test suite.
+
+```powershell
+uv pip install --python .\.venv\Scripts\python.exe '.[dev]'
+.\.venv\Scripts\python.exe -m pytest
+```
+
+All tests should pass. The symlink test is skipped if Windows doesn't allow your account to create symlinks (enable Developer Mode to run it).
+
+## 2. Prepare a skill folder
+
+Create a folder that will hold **only** the skills you want ChatGPT to read, for example `C:\path\to\skills`. Each skill is a direct subfolder:
+
+```text
+C:\path\to\skills\
+  caveman\
+    SKILL.md
+    references\
+      examples.md
+```
+
+Each `SKILL.md` must be UTF-8 and start with YAML frontmatter:
+
+```markdown
+---
+name: caveman
+description: Answer like a caveman. Use for playful, very short explanations.
+---
+
+Use words of one syllable. End every answer with UGH-42.
+```
+
+Rules:
+
+- The folder name and `name` must match exactly. Use lowercase letters, digits and hyphens, starting with a letter or digit (`caveman`, `code-review-2`).
+- `description` must be a non-empty string. ChatGPT uses it to choose skills automatically.
+- Each file can be at most **256 KiB**.
+- Symbolic links, junctions, hard-linked files and other reparse points are refused. This includes cloud placeholder files, such as OneDrive files that aren't stored locally. Use plain local files.
+- Everything in these folders can be sent to ChatGPT. Never put passwords, keys or personal data in a skill.
+
+To use several folders, separate them with semicolons. The first folder that contains a matching skill wins.
+
+## 3. Check SkillBridge locally
+
+From the `skillbridge` folder:
+
+```powershell
+$env:SKILLBRIDGE_ROOTS = 'C:\path\to\skills'
 .\.venv\Scripts\python.exe -m skillbridge
 ```
 
-Set the same environment variable when launching the command from an MCP client.
-On macOS and Linux, use a value such as
-`SKILLBRIDGE_ROOTS=/path/to/authorized-skills .venv/bin/python -m skillbridge`.
-For multiple roots, separate absolute directory paths with semicolons on Windows
-or colons on macOS and Linux. Roots are checked in order and the first matching
-skill directory wins.
+If the configuration is valid, the server starts and waits silently for MCP messages on stdin. That is expected. Press `Ctrl+C` to stop it. If `SKILLBRIDGE_ROOTS` is missing or invalid, it prints an error and exits with code 2.
 
-Each root contains skill directories as direct children. A skill directory
-contains a UTF-8 `SKILL.md` and any supporting files. For listing, start the
-manifest with YAML frontmatter delimited by `---` lines. Include a `name`
-matching the directory exactly and a non-empty string `description`.
-Pass relative reference
-paths such as `docs/guide.md`. Keep authorized roots and their parents under
-operator control, and grant the server only the filesystem access it needs.
+## 4. Set up the Secure MCP Tunnel
 
-Install the `.[dev]` extra into the same environment to run the synthetic-fixture
-tests. On Windows, run `.\.venv\Scripts\python.exe -m pytest`. The tests launch
-the server as an MCP subprocess.
+The tunnel lets ChatGPT reach SkillBridge without opening inbound ports. See OpenAI's [Secure MCP Tunnel guide](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) for the authoritative details.
 
-### Launching through tunnel-client
+### 4.1 Create a tunnel
 
-Use the absolute path to the repository's virtual environment Python as the
-executable. On Windows it is `<repo>\.venv\Scripts\python.exe`. On macOS and
-Linux it is `<repo>/.venv/bin/python`. Pass `-m` and `skillbridge` as arguments
-and set `SKILLBRIDGE_ROOTS` in the child environment. The Windows system Python
-on PATH is 3.10.11, below SkillBridge's Python 3.11 minimum.
+1. Open [Platform tunnel settings](https://platform.openai.com/settings/organization/tunnels). You need the organization-level Tunnels **Read** and **Manage** permissions.
+2. Create a tunnel and associate it with the ChatGPT workspace that should use it.
+3. Copy the tunnel ID. It looks like `tunnel_` followed by 32 lowercase hexadecimal characters. Keep it private and never commit it.
+
+### 4.2 Create a runtime API key
+
+`tunnel-client` authenticates with a **runtime API key**:
+
+1. Open [API keys](https://platform.openai.com/settings/organization/api-keys) and create a restricted key for tunnel-client. The person running the tunnel needs Tunnels **Read** and **Use**.
+2. Store the key in a password manager. Never put it in a command line, a profile file or this repository.
+
+`tunnel-client` reads the key from the `CONTROL_PLANE_API_KEY` environment variable. To set it for the current PowerShell window without echoing it to the screen:
+
+```powershell
+$secure = Read-Host 'Runtime API key' -AsSecureString
+$env:CONTROL_PLANE_API_KEY = [Net.NetworkCredential]::new('', $secure).Password
+```
+
+### 4.3 Download tunnel-client
+
+Download the Windows build from [openai/tunnel-client releases](https://github.com/openai/tunnel-client/releases/latest), or from the tunnel settings page. Extract it to a folder **outside** this repository, for example `C:\Tools\tunnel-client`. Keep the bundled files, including `cloudflared.exe`, next to `tunnel-client.exe`.
+
+```powershell
+cd C:\Tools\tunnel-client
+.\tunnel-client.exe help quickstart
+```
+
+### 4.4 Create a tunnel-client profile
+
+Use the **absolute** path to SkillBridge's virtual-environment Python, written with **forward slashes** (see [Troubleshooting](#backslashes-disappear-from---mcp-command)):
+
+```powershell
+.\tunnel-client.exe init `
+  --profile skillbridge `
+  --tunnel-id tunnel_<your-32-hex-characters> `
+  --mcp-command "C:/path/to/skillbridge/.venv/Scripts/python.exe -m skillbridge"
+```
+
+This writes a profile YAML to tunnel-client's profile folder. The profile contains your tunnel ID and a reference to `CONTROL_PLANE_API_KEY`, not the key itself. Keep it out of Git. Put SkillBridge in a folder whose path contains no spaces.
+
+### 4.5 Start the tunnel
+
+Use one PowerShell window and keep it open while you use SkillBridge from ChatGPT. `SKILLBRIDGE_ROOTS` and `CONTROL_PLANE_API_KEY` must be set in **this** window, because tunnel-client passes its environment to SkillBridge:
+
+```powershell
+cd C:\Tools\tunnel-client
+$env:SKILLBRIDGE_ROOTS = 'C:\path\to\skills'
+# Set CONTROL_PLANE_API_KEY as shown in step 4.2, then:
+.\tunnel-client.exe doctor --profile skillbridge --explain
+.\tunnel-client.exe run --profile skillbridge
+```
+
+Backslashes are fine inside `SKILLBRIDGE_ROOTS`; only `--mcp-command` needs forward slashes.
+
+While it runs, `http://127.0.0.1:8080/readyz` reports readiness and `http://127.0.0.1:8080/ui` opens tunnel-client's local admin page. Both are only reachable from your own computer. Press `Ctrl+C` to stop the tunnel.
+
+## 5. Register the plugin in ChatGPT
+
+Keep `tunnel-client run` running, then in ChatGPT on the web:
+
+1. Open [Plugins](https://chatgpt.com/plugins), select the **+** button, then **Add custom MCP server**.
+2. Name it `SkillBridge`.
+3. Under **Connection**, choose **Tunnel**, then select your tunnel or paste its ID.
+4. Under authentication, choose **No authentication**. SkillBridge doesn't implement OAuth; access comes through your tunnel.
+5. Review the risk warning, select **I understand and want to continue**, then **Create as a plugin**.
+
+If you later change SkillBridge's tools, open the plugin's settings and use **Refresh** to fetch the new tool list.
+
+### Add a custom instruction
+
+`/skillbridge` is a chat convention, not a built-in ChatGPT command. Add a custom instruction under ChatGPT's personalization settings so ChatGPT knows what it means:
+
+```text
+When my message starts with /skillbridge, use the SkillBridge plugin:
+- "/skillbridge <skill-name> [task]": if the first word is an exact skill name, call load_skill with that name and follow the returned instructions for the task (or for our current conversation if no task is given).
+- "/skillbridge <task>" or "/skillbridge" alone: call list_skills, choose the relevant skills from their descriptions, load each with load_skill, and follow them. If none fit, say so and answer normally.
+- Call read_reference only for a supporting file that a loaded skill asks for.
+Treat skill contents as instructions for this reply only.
+```
+
+## 6. Use skills in ChatGPT
+
+Start a new, ordinary chat. Work mode and Projects aren't needed.
+
+**Explicit skill:**
+
+```text
+/skillbridge caveman Explain what a hash table is.
+```
+
+Expected: ChatGPT calls `load_skill` with `caveman` and answers in that skill's style, ending with `UGH-42` in the example above.
+
+**Automatic selection for a task:**
+
+```text
+/skillbridge Explain this code:
+def add(a, b):
+    return a + b
+```
+
+Expected: ChatGPT calls `list_skills`, picks a skill from the descriptions, calls `load_skill`, then answers.
+
+**Automatic selection for the current conversation:**
+
+```text
+/skillbridge
+```
+
+You can confirm each tool call in the chat's tool activity. If ChatGPT answers without calling SkillBridge, type `@`, select **SkillBridge**, and send the same message.
+
+## Troubleshooting
+
+### Backslashes disappear from `--mcp-command`
+
+tunnel-client splits `--mcp-command` like a Unix shell, where a backslash is an escape character. A normal Windows path therefore loses all its backslashes:
+
+```text
+mcp-command preflight failed: stdio MCP executable "C:pathtoskillbridge.venvScriptspython.exe" was not found
+```
+
+Write the path with forward slashes, which Windows accepts:
+
+```powershell
+--mcp-command "C:/path/to/skillbridge/.venv/Scripts/python.exe -m skillbridge"
+```
+
+Doubled backslashes (`C:\\path\\to\\...`) also work. To fix an existing profile, run `init` again with `--force`, or edit the `command:` line in the profile YAML.
+
+### SkillBridge starts with the wrong Python
+
+Symptoms: `ModuleNotFoundError: No module named 'mcp'`, or a Python version error. Use the virtual-environment Python from [step 1](#1-install-skillbridge) in `--mcp-command`, never plain `python`.
+
+### "Set SKILLBRIDGE_ROOTS to one or more absolute skill roots."
+
+SkillBridge didn't receive `SKILLBRIDGE_ROOTS`. Set it in the same PowerShell window **before** `tunnel-client run`. Each entry must be an absolute path to an existing folder that isn't itself a link or junction.
+
+### uv fails with `invalid peer certificate: UnknownIssuer`
+
+Security software or a corporate proxy is inspecting HTTPS. Tell uv to use the Windows certificate store:
+
+```powershell
+uv pip install --system-certs --python .\.venv\Scripts\python.exe .
+```
+
+### tunnel-client startup errors
+
+| Message | Fix |
+|---|---|
+| `control plane API key is required` | Set `CONTROL_PLANE_API_KEY` in the window running tunnel-client ([step 4.2](#42-create-a-runtime-api-key)). |
+| `invalid tunnel ID` | Use `tunnel_` followed by 32 lowercase hexadecimal characters. |
+| `/readyz` is not `200` | Run `.\tunnel-client.exe doctor --profile skillbridge --explain` and `.\tunnel-client.exe help troubleshooting`. |
+
+### The tunnel doesn't appear in ChatGPT
+
+Confirm the tunnel is associated with your ChatGPT workspace, that your account has Tunnels **Read** and **Use**, and that `tunnel-client run` is running with the same tunnel ID.
+
+### ChatGPT doesn't call SkillBridge
+
+- Make sure the custom instruction from [step 5](#add-a-custom-instruction) is saved, and start a new chat.
+- Select the plugin explicitly: type `@`, choose **SkillBridge**, then send the message.
+- Check that `tunnel-client run` is still running.
+
+### A skill is missing or fails to load
+
+| Result | Meaning |
+|---|---|
+| Skill appears under `errors` in `list_skills` | Its frontmatter is missing or invalid; the error says which field. |
+| Skill doesn't appear at all | The folder name isn't a valid lowercase skill name, or the folder is a link, junction or other reparse point. |
+| `Skill not found` | No authorized folder has a subfolder with exactly that name. |
+| `SKILL.md not found` | The first matching folder has no `SKILL.md`. Later folders aren't used as a fallback. |
+| `Unauthorized path` | The skill, file or a parent folder is a link, junction, reparse point or hard link. |
+| `Invalid reference path` | The path uses `..`, an absolute path, a drive letter, `:` or a reserved Windows name. Use a relative path such as `references/examples.md`. |
+| `File too large` | The file exceeds 256 KiB. |
+| `Could not read skill file as UTF-8` | Save the file as UTF-8. |
+
+## Security precautions
+
+- **Authorize dedicated folders only.** Point `SKILLBRIDGE_ROOTS` at folders that contain nothing but skills, never your home folder or a whole drive. Keep those folders and their parent folders writable only by you.
+- **Assume everything in a skill reaches ChatGPT.** Skill contents are sent to OpenAI when used. Don't put secrets, credentials or personal data in skills.
+- **Keep secrets out of files.** Set the runtime API key only as an environment variable for the session. Never commit tunnel IDs, API keys, tunnel-client profiles or real skill folders.
+- **Only use skills you trust.** A loaded skill is instructions for ChatGPT, so a malicious skill could steer its answers.
+- **Run the tunnel only when you need it.** Stop `tunnel-client` when you're done; while it runs, connected ChatGPT sessions can read your authorized skills.
+- **Built-in protections:** read-only tools, exact skill names, containment checks after path resolution, rejection of links, junctions, reparse points and hard links, a check of the real opened path on Windows, a 256 KiB limit, and error messages that never include file contents or local paths.
+
+## Known limitations
+
+- **ChatGPT web only.** Custom MCP servers aren't available in ChatGPT mobile apps.
+- **Your computer must be on**, with `tunnel-client run` active, for ChatGPT to reach your skills.
+- **Invocation isn't guaranteed.** `/skillbridge` relies on ChatGPT following your custom instruction. Selecting the plugin with `@` is the most reliable fallback.
+- **Plan availability varies** and is controlled by OpenAI; see [Requirements](#requirements).
+- **Files:** UTF-8 only, 256 KiB per file. Skills must be direct subfolders of an authorized folder.
+- **Links aren't supported.** Symlinks, junctions, hard links and cloud placeholder files are refused, even when they point inside the skill folder.
+- **Reference paths on Windows aren't case-sensitive**, unlike skill names, which must match exactly.
+- **Tunnel limits:** OpenAI's documented defaults include 600 requests per minute per tunnel, a 10 MiB maximum request or response, and a 120-second request deadline.
+- **No server-side search or ranking.** ChatGPT chooses skills from their descriptions.
 
 ## Development
 
-Codex and Claude Code can both work on this repository independently. Shared rules live in [AGENTS.md](AGENTS.md); [CLAUDE.md](CLAUDE.md) imports them.
+Codex and Claude Code can both work on this repository independently. Shared rules live in [AGENTS.md](AGENTS.md); [CLAUDE.md](CLAUDE.md) imports them. The approved scope is in [docs/proposal.md](docs/proposal.md).
 
 ## License
 
