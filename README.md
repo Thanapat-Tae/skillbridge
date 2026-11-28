@@ -1,5 +1,7 @@
 # SkillBridge
 
+<img src="assets/logo.webp" alt="SkillBridge cyan bridge logo" width="160" />
+
 Use your existing `SKILL.md` skills in ordinary ChatGPT conversations.
 SkillBridge runs a small read-only server on your computer. You choose which
 skill folders it can read. [Model Context Protocol (MCP)](https://modelcontextprotocol.io)
