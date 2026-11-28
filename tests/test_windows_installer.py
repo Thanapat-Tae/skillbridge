@@ -19,7 +19,8 @@ def run_script(tmp_path, name, env=None, timeout=30):
         cwd=tmp_path,
         env=env,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=timeout,
     )
 
@@ -52,7 +53,8 @@ def test_launcher_reports_missing_environment(tmp_path):
     assert not result.stdout.strip()
 
 
-def test_fresh_install_ignores_destination_overrides_and_launcher_propagates_status(tmp_path):
+@pytest.mark.parametrize("profile_kind", ["normal", "missing", "unicode"])
+def test_fresh_install_ignores_destination_overrides_and_launcher_propagates_status(tmp_path, profile_kind):
     if shutil.which("uv.exe") is None:
         pytest.skip("uv is required for the real Windows installer integration test")
 
@@ -72,7 +74,7 @@ def test_fresh_install_ignores_destination_overrides_and_launcher_propagates_sta
     explicit_config = tmp_path / "uv.toml"
     explicit_config.write_text(config, encoding="utf-8")
 
-    profile = tmp_path / "profile"
+    profile = tmp_path / ("profile_\u0e44\u0e17\u0e22" if profile_kind == "unicode" else "profile")
     (profile / ".agents" / "skills").mkdir(parents=True)
     (profile / ".claude").mkdir()
     (profile / ".claude" / "skills").write_text("not a directory", encoding="utf-8")
@@ -88,11 +90,18 @@ def test_fresh_install_ignores_destination_overrides_and_launcher_propagates_sta
         "UV_PIP_PREFIX": str(outside),
         "UV_SYSTEM_PYTHON": "true",
     })
+    if profile_kind == "missing":
+        env.pop("USERPROFILE", None)
     result = run_script(checkout, "install.cmd", env, timeout=180)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Installed SkillBridge" in result.stdout
-    assert str(profile / ".agents" / "skills") in result.stdout
-    assert str(profile / ".codex" / "skills") in result.stdout
+    assert "Installation complete." in result.stdout
+    if profile_kind == "missing":
+        assert "USERPROFILE is not set" in result.stdout
+        assert str(profile / ".agents" / "skills") not in result.stdout
+    else:
+        assert str(profile / ".agents" / "skills") in result.stdout
+        assert str(profile / ".codex" / "skills") in result.stdout
     assert str(profile / ".claude" / "skills") not in result.stdout
     assert list(outside.iterdir()) == [marker]
     assert marker.read_text(encoding="utf-8") == "unchanged"
