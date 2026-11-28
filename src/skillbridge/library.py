@@ -77,6 +77,7 @@ def reference_parts(path: str) -> tuple[str, ...]:
     for part in parts:
         if (
             not part
+            or part.startswith(".")
             or part.endswith((".", " "))
             or any(char in '<>:"|?*' or ord(char) < 32 for char in part)
             or WINDOWS_DEVICE.fullmatch(part.partition(".")[0].rstrip(" "))

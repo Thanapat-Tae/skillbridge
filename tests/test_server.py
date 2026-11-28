@@ -167,6 +167,30 @@ def test_symlink_escape_is_rejected(library):
     run_client([first], checks)
 
 
+def test_reference_dot_segments_are_rejected_without_blocking_interior_dots(library):
+    first, _, _ = library
+    skill = first / "example"
+    hidden = [".env", ".git/config", "docs/.hidden.md", ".github/workflows/ci.yml"]
+    visible = ["docs/v1.2/notes.md", "rules/a.b.md"]
+    for path in hidden + visible:
+        target = skill / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"Synthetic reference\n")
+
+    async def checks(session):
+        for path in [*hidden, r"docs\.hidden.md", "docs/guide.txt.", "docs/guide.txt "]:
+            await expect_error(session, "read_reference", {"name": "example", "path": path},
+                               "Invalid reference path")
+        for path in ["docs/guide.txt", r"docs\guide.txt"]:
+            await expect_text(session, "read_reference", {"name": "example", "path": path},
+                              "Reference café\n")
+        for path in visible:
+            await expect_text(session, "read_reference", {"name": "example", "path": path},
+                              "Synthetic reference\n")
+
+    run_client([first], checks)
+
+
 def create_link_or_skip(kind, create, source, destination):
     try:
         create(source, destination)
