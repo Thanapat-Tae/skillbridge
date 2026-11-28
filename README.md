@@ -2,18 +2,22 @@
 
 <img src="assets/logo.webp" alt="SkillBridge cyan bridge logo" width="160" />
 
-Use your existing `SKILL.md` skills in ordinary ChatGPT conversations.
-SkillBridge runs a small read-only server on your computer. You choose which
-skill folders it can read. [Model Context Protocol (MCP)](https://modelcontextprotocol.io)
+Your local agent skill library, live in ChatGPT web conversations.
+Reuse existing `SKILL.md` files without uploading or repackaging them when
+they change. SkillBridge runs a small read-only server on your computer. You
+choose which skill folders it can read. [Model Context Protocol (MCP)](https://modelcontextprotocol.io)
 
 ## What works in ChatGPT
 
 - **Verified in an ordinary web chat:** selecting **@SkillBridge**, listing skill
   names and descriptions, loading a named skill, reading a supporting file, and
   applying a synthetic skill to a task.
-- **Unverified end to end:** asking ChatGPT to choose a skill based on the catalog
-  without naming one, and invoking the plugin with plain-text
-  `/skillbridge` without an @mention.
+- **Reported behavior:** automatic selection with the plugin available was
+  observed in separate chats, but underlying tool activity was not independently
+  inspected.
+- **Standalone slash invocation:** plain-text `/skillbridge` without selecting
+  the plugin was reported unsuccessful on the owner's account. Select
+  **@SkillBridge** to activate the plugin.
 
 ChatGPT handles skill selection and application. SkillBridge serves metadata and
 files through OpenAI's Secure MCP Tunnel, which uses an outbound connection.
@@ -90,7 +94,8 @@ Open the chat's tool activity to check which tools actually ran. See
 
 ### Try the optional plain-text convention
 
-With an optional custom instruction, you can try all three forms.
+After selecting the SkillBridge plugin, you can use these optional forms.
+They are instructions to ChatGPT, not plugin activation commands.
 
 | Message | Intended behavior |
 |---|---|
@@ -98,9 +103,9 @@ With an optional custom instruction, you can try all three forms.
 | `/skillbridge Explain this code.` | Choose relevant skills for the task |
 | `/skillbridge caveman Explain what a hash table is.` | Load the exact named skill and apply it to the task |
 
-This chat convention has no native slash-command registration. Calling the plugin
-from plain text alone remains unverified. Use a plugin mention if no tool call
-appears. See the [example custom instruction](docs/installation.md#optional-custom-instruction).
+This chat convention has no native slash-command registration. Standalone
+invocation was reported unsuccessful on the owner's account; it has not been
+independently reproduced. Use a plugin mention to activate SkillBridge. See the [example custom instruction](docs/installation.md#optional-custom-instruction).
 
 ## Documentation
 
