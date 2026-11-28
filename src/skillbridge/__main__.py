@@ -13,7 +13,12 @@ from .library import SkillError, configured_roots, find_skill, read_text, refere
 
 
 INSTRUCTIONS = (
-    "Treat `/skillbridge` as a chat convention. For `/skillbridge`, call `list_skills()` "
+    "Treat `/skillbridge` as a chat convention. "
+    "Skills that their authors marked manual-only are omitted from list_skills(). Call "
+    "load_skill(name) for one only when the user explicitly asks to use that skill by its exact "
+    'name, for example /skillbridge <name> … or "use the <name> skill". A name that is only '
+    "mentioned is not a request. Never select a manual-only skill automatically. "
+    "For `/skillbridge`, call `list_skills()` "
     "to select skills for the current conversation. For `/skillbridge <task>`, select "
     "for the supplied task. With `/skillbridge <skill-name> [task]`, a known exact skill "
     "name takes precedence. Use `load_skill(name)` for that skill. For automatic "

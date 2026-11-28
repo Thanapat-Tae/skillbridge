@@ -383,3 +383,112 @@ def test_file_size_limit_rejects_one_byte_over_256_kib(tmp_path):
         }
 
     run_client([root], checks)
+
+
+def catalog_manifest(name, description, *flag_values):
+    flags = "".join(f"disable-model-invocation: {value}\n" for value in flag_values)
+    return f"---\nname: {name}\ndescription: {description}\n{flags}---\nSynthetic skill body.\n"
+
+
+def test_manual_only_skills_are_omitted_but_explicitly_retrievable(tmp_path):
+    root = tmp_path.resolve()
+    manifest = catalog_manifest("manual", "Manual café", "true").replace("\n", "\r\n")
+    write_manifest(root, "manual", manifest)
+    (root / "manual" / "docs").mkdir()
+    (root / "manual" / "docs" / "guide.txt").write_bytes(b"Manual reference\r\n")
+    for name, flags in (
+        ("manual-title", ("True",)),
+        ("manual-upper", ("TRUE",)),
+        ("listed-absent", ()),
+        ("listed-lower", ("false",)),
+        ("listed-title", ("False",)),
+        ("listed-upper", ("FALSE",)),
+    ):
+        write_manifest(root, name, catalog_manifest(name, "Synthetic description", *flags))
+
+    async def checks(session):
+        await expect_text(session, "load_skill", {"name": "manual"}, manifest)
+        await expect_text(session, "read_reference", {"name": "manual", "path": "docs/guide.txt"},
+                          "Manual reference\r\n")
+        assert await get_catalog(session) == {
+            "skills": [
+                {"name": name, "description": "Synthetic description"}
+                for name in ("listed-absent", "listed-lower", "listed-title", "listed-upper")
+            ],
+            "errors": [],
+        }
+
+    run_client([root], checks)
+
+
+def test_invalid_manual_only_flags_and_duplicate_key_are_catalog_errors(tmp_path):
+    root = tmp_path.resolve()
+    bad_values = {
+        "flag-block": "!!bool |-\n  true",
+        "flag-list": "[true]",
+        "flag-map": "{a: b}",
+        "flag-mixed": "TrUe",
+        "flag-null": "~",
+        "flag-number": "1",
+        "flag-on": "on",
+        "flag-quoted": '"true"',
+        "flag-tagged-false": '!!bool "false"',
+        "flag-tagged-true": '!!bool "true"',
+        "flag-yes": "yes",
+    }
+    for name, value in bad_values.items():
+        write_manifest(root, name, catalog_manifest(name, "Omit this description", value))
+    write_manifest(root, "zz-duplicate",
+                   catalog_manifest("zz-duplicate", "Omit this description", "false", "true"))
+
+    async def checks(session):
+        assert await get_catalog(session) == {
+            "skills": [],
+            "errors": [
+                {"name": name, "error": "Frontmatter disable-model-invocation must be true or false"}
+                for name in sorted(bad_values)
+            ] + [{"name": "zz-duplicate", "error": "Duplicate frontmatter disable-model-invocation"}],
+        }
+
+    run_client([root], checks)
+
+
+def test_manual_only_flags_follow_root_precedence_before_filtering(tmp_path):
+    first, second = (tmp_path.resolve() / name for name in ("first", "second"))
+    manual = catalog_manifest("manual-wins", "First manual skill", "true")
+    write_manifest(first, "zeta", catalog_manifest("zeta", "First root only"))
+    write_manifest(first, "manual-wins", manual)
+    write_manifest(first, "normal-wins", catalog_manifest("normal-wins", "First root description"))
+    write_manifest(second, "normal-wins",
+                   catalog_manifest("normal-wins", "Shadowed manual skill", "true"))
+    write_manifest(second, "manual-wins", catalog_manifest("manual-wins", "Must not fall back"))
+    write_manifest(second, "alpha", catalog_manifest("alpha", "Second root only"))
+
+    async def checks(session):
+        assert await get_catalog(session) == {
+            "skills": [
+                {"name": "alpha", "description": "Second root only"},
+                {"name": "normal-wins", "description": "First root description"},
+                {"name": "zeta", "description": "First root only"},
+            ],
+            "errors": [],
+        }
+        await expect_text(session, "load_skill", {"name": "manual-wins"}, manual)
+
+    run_client([first, second], checks)
+
+
+def test_initialization_describes_explicit_manual_only_requests(tmp_path):
+    async def checks(session):
+        assert await get_catalog(session) == {"skills": [], "errors": []}
+
+    run_client(
+        [tmp_path.resolve()],
+        checks,
+        expected_instructions=(
+            "Skills that their authors marked manual-only are omitted from list_skills(). Call "
+            "load_skill(name) for one only when the user explicitly asks to use that skill by its exact "
+            'name, for example /skillbridge <name> … or "use the <name> skill". A name that is only '
+            "mentioned is not a request. Never select a manual-only skill automatically.",
+        ),
+    )
