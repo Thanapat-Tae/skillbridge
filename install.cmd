@@ -6,11 +6,20 @@ if exist ".venv" goto existing
 where.exe uv.exe >nul 2>&1
 if errorlevel 1 goto missing_uv
 
+rem Ignore uv config and inherited destination/directory overrides for this run.
+set "UV_CONFIG_FILE="
+set "UV_WORKING_DIR="
+set "UV_PROJECT="
+set "UV_TARGET="
+set "UV_PREFIX="
+set "UV_PIP_TARGET="
+set "UV_PIP_PREFIX="
+set "UV_SYSTEM_PYTHON="
 echo Creating a local Python 3.13 environment...
-uv.exe venv --python 3.13 .venv
+uv.exe --no-config venv --python 3.13 "%~dp0.venv"
 if errorlevel 1 goto failed
 echo Installing SkillBridge...
-uv.exe pip install --python ".venv\Scripts\python.exe" .
+uv.exe --no-config pip install --python "%~dp0.venv\Scripts\python.exe" "%~dp0."
 if errorlevel 1 goto failed
 
 ".venv\Scripts\python.exe" -I -c "from importlib.metadata import version; from skillbridge.__main__ import create_server; print('Installed SkillBridge ' + version('skillbridge'))"
@@ -18,9 +27,8 @@ if errorlevel 1 goto failed
 
 echo.
 echo Candidate skill directories (not authorized automatically):
-if exist "%USERPROFILE%\.agents\skills\." echo   "%USERPROFILE%\.agents\skills"
-if exist "%USERPROFILE%\.claude\skills\." echo   "%USERPROFILE%\.claude\skills"
-if exist "%USERPROFILE%\.codex\skills\." echo   "%USERPROFILE%\.codex\skills"
+".venv\Scripts\python.exe" -I -c "from pathlib import Path; import os; home = Path(os.environ['USERPROFILE']); [print('  ' + str(p)) for p in (home / d / 'skills' for d in ('.agents', '.claude', '.codex')) if p.is_dir()]"
+if errorlevel 1 goto failed
 echo.
 echo Installation complete. No tunnel or plugin was created.
 echo Review and explicitly set SKILLBRIDGE_ROOTS before starting the server.
