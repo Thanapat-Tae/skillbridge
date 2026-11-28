@@ -1,4 +1,5 @@
 import asyncio
+import errno
 import os
 from pathlib import Path
 import subprocess
@@ -166,15 +167,36 @@ def test_symlink_escape_is_rejected(library):
     run_client([first], checks)
 
 
+def create_link_or_skip(kind, create, source, destination):
+    try:
+        create(source, destination)
+    except OSError as error:
+        winerror = getattr(error, "winerror", None)
+        if winerror is not None:
+            # Invalid function, access denied, not supported, privilege not held.
+            blocked = winerror in {1, 5, 50, 1314}
+        else:
+            blocked = error.errno in {
+                errno.EACCES, errno.EPERM, errno.ENOSYS, errno.ENOTSUP, errno.EOPNOTSUPP,
+            }
+        if blocked:
+            pytest.skip(f"{kind} fixture creation is unavailable: {error}")
+        raise
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows junctions")
 def test_windows_junction_escape_is_rejected(library):
+    # Use Win32 error codes instead of parsing localized mklink output.
+    from _winapi import CreateJunction
+
     first, _, outside = library
-    for link, target in [
-        (first / "linked-skill", outside / "private-skill"),
-        (first / "example" / "linked-dir", outside),
+    replacement = first.with_name("replacement-root")
+    for target, link in [
+        (outside / "private-skill", first / "linked-skill"),
+        (outside, first / "example" / "linked-dir"),
+        (outside, replacement),
     ]:
-        subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(link), str(target)],
-                       check=True, capture_output=True)
+        create_link_or_skip("Junction", CreateJunction, str(target), str(link))
 
     async def checks(session):
         await expect_error(session, "load_skill", {"name": "linked-skill"}, "Unauthorized path")
@@ -186,8 +208,7 @@ def test_windows_junction_escape_is_rejected(library):
         assert catalog["skills"] == []
 
         first.rename(first.with_name("original-root"))
-        subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(first), str(outside)],
-                       check=True, capture_output=True)
+        replacement.rename(first)
         await expect_error(session, "list_skills", {}, "Could not list an authorized skill root")
 
     run_client([first], checks)
@@ -195,9 +216,10 @@ def test_windows_junction_escape_is_rejected(library):
 
 def test_hard_link_escape_is_rejected(library):
     first, _, outside = library
-    os.link(outside / "secret.txt", first / "example" / "hard-link.txt")
+    source = outside / "secret.txt"
+    create_link_or_skip("Hard-link", os.link, source, first / "example" / "hard-link.txt")
     (first / "linked-manifest").mkdir()
-    os.link(outside / "secret.txt", first / "linked-manifest" / "SKILL.md")
+    create_link_or_skip("Hard-link", os.link, source, first / "linked-manifest" / "SKILL.md")
 
     async def checks(session):
         await expect_error(session, "read_reference",
