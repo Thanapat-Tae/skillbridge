@@ -1,0 +1,45 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Secrets and machine-specific configuration
+.env
+.env.*
+*.key
+*.pem
+*.local.*
+config.local*
+skillbridge.toml
+skill-roots*
+
+# Tunnel client and binaries (never commit)
+tunnel-client*/
+tunnel-client*
+cloudflared*
+*.exe
+*.spdx.json
+
+# Personal skills and earlier experiments (repo root only; test fixtures stay tracked)
+/skills/
+/personal-skills/
+skillbridge-b2-kit*/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
