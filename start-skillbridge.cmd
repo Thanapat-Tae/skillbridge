@@ -6,6 +6,8 @@ if not exist ".venv\Scripts\python.exe" (
     popd
     exit /b 1
 )
+rem Clear a caller-defined variable that can shadow CMD dynamic status.
+set "ERRORLEVEL="
 ".venv\Scripts\python.exe" -I -m skillbridge
 set "result=%errorlevel%"
 popd
