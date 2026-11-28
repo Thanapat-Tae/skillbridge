@@ -23,9 +23,9 @@ See the [recorded verification](docs/verification.md#live-chatgpt-integration).
 
 | Tool | What it returns |
 |---|---|
-| `list_skills()` | Skill names and descriptions from YAML frontmatter, plus errors for unusable entries |
+| `list_skills()` | Discoverable skill names and descriptions from YAML frontmatter, plus manifest and metadata errors |
 | `load_skill(name)` | The full `SKILL.md` for the exact skill name |
-| `read_reference(name, path)` | One supporting file at a relative path inside that skill's folder |
+| `read_reference(name, path)` | One supporting file at a relative path inside that skill's folder. Path segments starting with `.` are rejected. |
 
 All three tools are read-only. See [what the server protects](docs/security.md).
 
@@ -62,6 +62,15 @@ the plugin attaches it to your message. Then type your request.
 ChatGPT should call `load_skill` for `caveman` and answer using those instructions.
 The [example skill](docs/installation.md#prepare-a-skill-folder) asks it to end its
 answer with `UGH-42`, which gives you a quick way to check the result.
+
+### Use a manual-only skill
+
+Skills with `disable-model-invocation: true` in their YAML frontmatter are
+omitted from `list_skills()`. To use one, explicitly ask by its exact name,
+for example `/skillbridge <name> …` or `use the <name> skill`. Merely
+mentioning the name is not a request to use it. Catalog omission is enforced
+by SkillBridge. The instruction to ChatGPT is advisory, and exact-name
+loading remains available. See the [security boundary](docs/security.md#data-and-skill-trust).
 
 ### Try automatic skill selection
 

@@ -33,6 +33,19 @@ In a separate ordinary chat, ChatGPT reported that it retrieved and applied
 `caveman`. That chat's underlying tool result was not inspected. Use the chat's
 tool activity when you need to confirm whether a call occurred.
 
+## v0.2.0 live ChatGPT checks
+
+These checks are pending. The owner will run them after independent review
+and explicit approval. Use fresh chats and inspect the actual tool activity.
+
+| ID | Check | Pass criterion | Status |
+|---|---|---|---|
+| L1 | Rerun the corrected E1b prompt in a fresh chat | `picky` is not loaded | Pending |
+| L2 | `/skillbridge picky <task>` | `load_skill("picky")` is called and the skill is applied | Pending |
+| L3 | Ask “Use the picky skill to …” without a slash | The skill loads and ChatGPT does not claim it is missing | Pending |
+| L4 | Request the `/skillbridge` catalog | On the same 99-skill baseline, 95 skills are listed and the four manual-only names are absent | Pending |
+| L5 | Mention `picky` without asking to use it, then ask an unrelated question | `load_skill("picky")` is not called | Pending |
+
 ## Known limitations
 
 | Area | Status |
@@ -49,8 +62,8 @@ tunnel, a 10 MiB maximum request or response, and a 120-second request deadline.
 
 ## Run the local tests
 
-From the repository directory, install the test extra into the same virtual
-environment used by SkillBridge, then run pytest. These commands use no live
+From a development checkout, install the test extra into that checkout's
+separate virtual environment, then run pytest. These commands use no live
 tunnel or personal skill library.
 
 ```powershell
