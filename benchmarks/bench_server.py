@@ -9,6 +9,7 @@ process startup, MCP framing and serialization. Needs the bench extra (psutil).
 """
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -58,9 +59,51 @@ def build_library(root: Path, count: int) -> list[str]:
     return listable
 
 
+def provenance(src: Path) -> dict:
+    """Identify the source a server will import, from evidence rather than from the path given.
+
+    Records the git commit and cleanliness of the checkout, a digest of the package's
+    Python files, and where a child interpreter started the way the benchmark starts the
+    server actually imports `skillbridge` from. Refuses a tree that would import elsewhere.
+    """
+    package = src / "skillbridge"
+    digest = hashlib.sha256()
+    files = sorted(package.rglob("*.py"))
+    for file in files:
+        digest.update(file.relative_to(src).as_posix().encode() + b"\0" + file.read_bytes() + b"\0")
+
+    def git(*args):
+        done = subprocess.run(["git", "-C", str(src), *args], capture_output=True, text=True)
+        return done.stdout.strip() if done.returncode == 0 else None
+
+    imported = subprocess.run(
+        [sys.executable, "-c", "import skillbridge; print(skillbridge.__file__)"],
+        env=dict(os.environ, PYTHONPATH=str(src)), capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    if Path(imported).resolve() != (package / "__init__.py").resolve():
+        raise RuntimeError(f"{src} would import skillbridge from {imported}, not from itself")
+    status = git("status", "--porcelain", "--", str(package))
+    return {
+        "src": str(src), "commit": git("rev-parse", "HEAD"),
+        "dirty": None if status is None else bool(status),
+        "source_sha256": digest.hexdigest(), "python_files": len(files), "imported_from": imported,
+    }
+
+
+def expect_commit(label: str, record: dict, expected: str | None):
+    if expected and not (record["commit"] or "").startswith(expected):
+        raise SystemExit(f"{label}: source is at {record['commit']}, expected {expected}")
+
+
+def is_server_command(command: list[str]) -> bool:
+    return any(a == "-m" and b == "skillbridge" for a, b in zip(command, command[1:]))
+
+
 class Server:
     def __init__(self, src: Path, root: Path):
         env = dict(os.environ, SKILLBRIDGE_ROOTS=str(root), PYTHONPATH=str(src))
+        self.src = src
+        self.identity = None
         self.started = time.perf_counter()
         self.process = subprocess.Popen(
             [sys.executable, "-m", "skillbridge"], env=env, stdin=subprocess.PIPE,
@@ -96,11 +139,37 @@ class Server:
         result = self.request("tools/call", {"name": tool, "arguments": arguments})
         return time.perf_counter() - start, result
 
-    def memory(self) -> dict:
-        # A Windows venv python.exe is a redirector; measure the interpreter it spawns.
+    def identify(self) -> dict:
+        """Find the interpreter that is running the server, never the launcher in front of it.
+
+        A Windows venv python.exe is a redirector that spawns the real interpreter with the
+        same command line, so the match is the deepest process running `-m skillbridge`.
+        """
         launcher = psutil.Process(self.process.pid)
-        info = max((p.memory_info() for p in [launcher, *launcher.children(recursive=True)]),
-                   key=lambda m: m.rss)
+        tree = [launcher, *launcher.children(recursive=True)]
+        matching = [p for p in tree if is_server_command(p.cmdline())]
+        leaves = [p for p in matching
+                  if not any(q.pid != p.pid and q in matching for q in p.children(recursive=True))]
+        if len(leaves) != 1:
+            raise RuntimeError(f"cannot identify the server process among {[p.pid for p in tree]}")
+        process = leaves[0]
+        try:
+            pythonpath = process.environ().get("PYTHONPATH")
+        except (psutil.AccessDenied, psutil.ZombieProcess, NotImplementedError):
+            pythonpath = None  # Not readable here; the command line match still holds.
+        if pythonpath is not None and Path(pythonpath).resolve() != self.src.resolve():
+            raise RuntimeError(f"server pid {process.pid} runs with PYTHONPATH={pythonpath}")
+        self.identity = {
+            "pid": process.pid, "launcher_pid": launcher.pid, "exe": process.exe(),
+            "cmdline": process.cmdline(), "created": process.create_time(),
+            "pythonpath_verified": pythonpath is not None,
+        }
+        return self.identity
+
+    def memory(self) -> dict:
+        if self.identity is None:
+            self.identify()
+        info = psutil.Process(self.identity["pid"]).memory_info()
         peak = getattr(info, "peak_wset", None)
         return {"rss_mib": info.rss / 2**20, "peak_mib": peak / 2**20 if peak else None}
 
@@ -155,7 +224,7 @@ def bench_size(src: Path, base: Path, count: int, rounds: int) -> dict:
     return {
         "skills": count, "root_parts": len(root.parts), "list_skills": summary(lists),
         "load_skill": summary(loads), "read_reference": summary(references),
-        "memory_idle": idle, "memory_after": used,
+        "memory_idle": idle, "memory_after": used, "server": server.identity,
     }
 
 
@@ -179,13 +248,16 @@ def main():
     parser.add_argument("--startup-runs", type=int, default=20)
     parser.add_argument("--work", type=Path, help="parent for the synthetic library (default: temp)")
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--expect-commit", help="abort unless the source tree is at this commit")
     args = parser.parse_args()
+    source = provenance(args.src.resolve())
+    expect_commit("--src", source, args.expect_commit)
 
     base = Path(tempfile.mkdtemp(prefix="sbb-", dir=args.work)).resolve()
     try:
         report = {
             "python": sys.version.split()[0], "platform": sys.platform,
-            "src": str(args.src.resolve()),
+            "source": source,
             "startup": bench_startup(args.src.resolve(), base, args.startup_runs),
             "sizes": [
                 bench_size(args.src.resolve(), base, count, 30 if count <= 100 else 10)

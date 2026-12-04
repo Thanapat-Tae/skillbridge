@@ -39,14 +39,6 @@ def is_link(path: Path) -> bool:
     return stat.S_ISLNK(path.lstat().st_mode)
 
 
-def is_link_entry(entry: os.DirEntry) -> bool:
-    """Like is_link, from the attributes the directory listing already returned."""
-    if os.name == "nt":
-        attributes = entry.stat(follow_symlinks=False).st_file_attributes
-        return bool(attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
-    return entry.is_symlink()
-
-
 def resolve_plain_path(
     path: Path, parent: Path | None = None, *, inspected: Path | None = None,
 ) -> Path:
@@ -105,12 +97,15 @@ def find_skill(
     roots: tuple[Path, ...],
     name: str,
     *,
-    entries_by_root: dict[Path, dict[str, os.DirEntry]] | None = None,
+    names_by_root: dict[Path, set[str]] | None = None,
+    roots_inspected: bool = False,
 ) -> Path:
-    """Return the first root's directory for `name`.
+    """Return the first root's directory for `name`; every caller gets the same decision.
 
-    With `entries_by_root`, the caller inspected each root's ancestors for this request and
-    listed the roots; the listing then answers existence, exact case, links and type.
+    Existence, links, type and exact case are always decided by inspecting `root / name`
+    itself, so a name enumerated from anywhere else can never authorize anything.
+    `roots_inspected` says the caller already inspected each root's own ancestors in this
+    request; `names_by_root` only supplies the exact-case listing on POSIX.
     """
     if not SKILL_NAME.fullmatch(name):
         raise SkillError("Invalid skill name")
@@ -119,19 +114,13 @@ def find_skill(
 
     for root in roots:
         try:
-            if entries_by_root is not None:
-                entry = entries_by_root[root].get(name)
-                if entry is None:
-                    continue
-                if is_link_entry(entry):
-                    raise SkillError("Unauthorized path")
-                if entry.is_dir(follow_symlinks=False):
-                    return root / name
-                continue
-
-            skill = resolve_plain_path(root / name, root)
+            skill = resolve_plain_path(root / name, root, inspected=root if roots_inspected else None)
             # POSIX resolution can retain the input spelling on case-insensitive volumes.
-            exact = skill.name == name if os.name == "nt" else name in os.listdir(root)
+            if os.name == "nt":
+                exact = skill.name == name
+            else:
+                names = os.listdir(root) if names_by_root is None else names_by_root[root]
+                exact = name in names
             if exact and skill.is_dir():
                 return skill
         except (FileNotFoundError, NotADirectoryError):

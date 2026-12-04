@@ -87,23 +87,21 @@ def frontmatter_metadata(name: str, text: str) -> tuple[SkillMetadata, bool]:
 
 
 def list_skill_metadata(roots: tuple[Path, ...]) -> SkillCatalog:
-    entries_by_root = {}
+    names_by_root = {}
     for root in roots:
         try:
-            # Inspect each root and its ancestors once per scan, not once per skill.
+            # Inspect each root and its ancestors once per scan, not once per skill. The
+            # listing only proposes names; find_skill decides each one against the root.
             if resolve_plain_path(root) != root:
                 raise SkillError("Unauthorized path")
-            with os.scandir(root) as entries:
-                entries_by_root[root] = {
-                    entry.name: entry for entry in entries if SKILL_NAME.fullmatch(entry.name)
-                }
+            names_by_root[root] = {name for name in os.listdir(root) if SKILL_NAME.fullmatch(name)}
         except (OSError, ValueError, SkillError):
             raise SkillError("Could not list an authorized skill root") from None
 
     catalog = SkillCatalog(skills=[], errors=[])
-    for name in sorted(set().union(*entries_by_root.values())):
+    for name in sorted(set().union(*names_by_root.values())):
         try:
-            skill = find_skill(roots, name, entries_by_root=entries_by_root)
+            skill = find_skill(roots, name, names_by_root=names_by_root, roots_inspected=True)
         except SkillError:
             # Use the same precedence as an explicit load, including unsafe entries.
             continue

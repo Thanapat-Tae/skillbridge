@@ -4,7 +4,9 @@ Builds a synthetic library full of edge cases (links, junctions, hard links, sha
 malformed metadata, invalid names and paths), sends the same requests to both servers and
 compares every JSON-RPC result exactly. Exits non-zero on any difference.
 
-    python benchmarks/compare_servers.py --a baseline/src --b src
+    python benchmarks/compare_servers.py --a baseline/src --b src --expect-a 1f718bf
+
+Each tree is identified by git commit and a digest of its files; identical trees are refused.
 """
 
 import argparse
@@ -16,7 +18,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).parent))
-from bench_server import Server  # noqa: E402
+from bench_server import Server, expect_commit, provenance  # noqa: E402
 
 
 def try_link(create, *args):
@@ -68,6 +70,15 @@ def build(base: Path) -> tuple[list[Path], list[str], list[str]]:
         try_link(CreateJunction, str(outside / "private"), str(first / "junctioned"))
         try_link(CreateJunction, str(outside), str(first / "has-links" / "junction-dir"))
 
+    # On case-insensitive volumes (Windows) this link blocks `cased` in the later root;
+    # on case-sensitive ones the names differ and both trees must simply agree.
+    skill(second, "cased", meta("cased"))
+    try_link(os.symlink, outside / "private", first / "Cased", True)
+    if os.name == "nt":
+        from _winapi import CreateJunction
+        try_link(CreateJunction, str(outside / "private"), str(first / "Cased-Junction"))
+        skill(second, "cased-junction", meta("cased-junction"))
+
     names = sorted({p.name for root in (first, second) for p in root.iterdir()}
                    | {"missing", "", "Plain", "../outside", "con", "nul", "plain/docs", "é"})
     paths = ["docs/a.md", r"docs\a.md", "docs/v1.2/b.md", "é.md", "SKILL.md", "docs", "absent",
@@ -93,7 +104,17 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--a", type=Path, required=True)
     parser.add_argument("--b", type=Path, required=True)
+    parser.add_argument("--expect-a", help="abort unless A is at this commit")
+    parser.add_argument("--expect-b", help="abort unless B is at this commit")
     args = parser.parse_args()
+    a_source, b_source = provenance(args.a.resolve()), provenance(args.b.resolve())
+    expect_commit("--a", a_source, args.expect_a)
+    expect_commit("--b", b_source, args.expect_b)
+    if a_source["source_sha256"] == b_source["source_sha256"]:
+        raise SystemExit("A and B have identical source files; there is nothing to compare")
+    for label, source in (("A", a_source), ("B", b_source)):
+        print(f"{label}: commit {source['commit']} dirty={source['dirty']} "
+              f"sha256 {source['source_sha256'][:16]} imported from {source['imported_from']}")
     base = Path(tempfile.mkdtemp(prefix="sbc-")).resolve()
     try:
         roots, names, paths = build(base)

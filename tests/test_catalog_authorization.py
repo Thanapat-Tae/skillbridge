@@ -1,0 +1,210 @@
+"""Regressions for two catalog authorization defects found in review of 893e72e.
+
+1. Root replacement during enumeration: names listed from a directory the operator never
+   authorized must not reach any MCP response, including per-skill error entries.
+2. Case-insensitive lookup: the catalog must make the same accept, reject and root
+   precedence decision as an exact-name load, so a link spelled with different case in an
+   earlier root still blocks the name.
+
+Both run in-process through a real MCP session so every response is the serialized one.
+Defect 1 injects the root swap at the moment of the first directory listing, which makes
+the race deterministic. Defect 2 needs a case-insensitive lookup: Windows provides one
+natively; elsewhere a fixture makes the final path component's lstat ignore case, which
+models the volumes the POSIX branch of find_skill already has to handle.
+"""
+
+import asyncio
+import json
+import os
+from pathlib import Path
+
+from mcp.shared.memory import create_connected_server_and_client_session
+import pytest
+
+from skillbridge.__main__ import create_server
+from test_server import create_link_or_skip
+
+
+SECRET = "Private fixture"
+OUTSIDE_NAMES = ("outside-listed", "outside-no-manifest", "outside-bad-yaml")
+LINK_KINDS = ["symlink", *(["junction"] if os.name == "nt" else [])]
+
+
+def link_directory(kind, target, link):
+    if kind == "junction":
+        from _winapi import CreateJunction
+        CreateJunction(str(target), str(link))
+    else:
+        Path(link).symlink_to(target, target_is_directory=True)
+
+
+def unlink_directory(link):
+    os.rmdir(link) if os.name == "nt" else os.unlink(link)
+
+
+def require_link(kind, target, probe):
+    create_link_or_skip(kind, lambda s, d: link_directory(kind, s, d), target, probe)
+    unlink_directory(probe)
+
+
+def manifest(name, description="Legit"):
+    return f"---\nname: {name}\ndescription: {description}\n---\nBody of {name}\n"
+
+
+def write_skill(root, name, text):
+    (root / name).mkdir(parents=True)
+    if text is not None:
+        (root / name / "SKILL.md").write_bytes(text.encode())
+
+
+def session_call(roots, *calls):
+    """Return the serialized MCP result of each (tool, arguments) call."""
+    server = create_server(tuple(roots))
+
+    async def run():
+        async with create_connected_server_and_client_session(server._mcp_server) as session:
+            return [(await session.call_tool(tool, args)).model_dump(mode="json")
+                    for tool, args in calls]
+
+    return asyncio.run(asyncio.wait_for(run(), timeout=20))
+
+
+def listed_names(result):
+    """Every skill name a list_skills result reports, as skill or as error entry."""
+    structured = result.get("structuredContent") or {}
+    return ({skill["name"] for skill in structured.get("skills", [])}
+            | {error["name"] for error in structured.get("errors", [])})
+
+
+def inject_at_first_listing(monkeypatch, root, before, after=None):
+    """Run `before` just before `root` is first listed and `after` just after it was opened."""
+    fired = []
+
+    def wrap(real):
+        def listing(path=".", *args, **kwargs):
+            if not fired and os.fspath(path) == os.fspath(root):
+                fired.append(True)
+                before()
+                try:
+                    return real(path, *args, **kwargs)
+                finally:
+                    if after:
+                        after()
+            return real(path, *args, **kwargs)
+        return listing
+
+    monkeypatch.setattr(os, "scandir", wrap(os.scandir))
+    monkeypatch.setattr(os, "listdir", wrap(os.listdir))
+    return fired
+
+
+@pytest.fixture
+def homes(tmp_path):
+    """A legitimate root under `home` and an attacker tree of the same shape under `evil`."""
+    tmp_path = tmp_path.resolve()
+    home, evil = tmp_path / "home", tmp_path / "evil"
+    write_skill(home / "skills", "legit", manifest("legit"))
+    write_skill(evil / "skills", "outside-listed", manifest("outside-listed", SECRET))
+    write_skill(evil / "skills", "outside-no-manifest", None)
+    write_skill(evil / "skills", "outside-bad-yaml", "---\nname: outside-bad-yaml\ndescription: [x\n---\n")
+    return tmp_path, home, evil
+
+
+def test_catalog_without_interference_lists_the_legitimate_skill(homes):
+    _, home, _ = homes
+    [result] = session_call([home / "skills"], ("list_skills", {}))
+    assert result["structuredContent"] == {
+        "skills": [{"name": "legit", "description": "Legit"}], "errors": [],
+    }
+
+
+@pytest.mark.parametrize("kind", LINK_KINDS)
+@pytest.mark.parametrize("swapped", ["root", "ancestor"])
+@pytest.mark.parametrize("restored", [False, True], ids=["stays-swapped", "restored-after-open"])
+def test_unauthorized_enumeration_never_contributes_names(homes, monkeypatch, kind, swapped, restored):
+    tmp_path, home, evil = homes
+    require_link(kind, evil, tmp_path / "probe")
+    root = home / "skills"
+    replaced, target = (root, evil / "skills") if swapped == "root" else (home, evil)
+    parked = replaced.with_name(replaced.name + "-parked")
+
+    def swap_in():
+        replaced.rename(parked)
+        link_directory(kind, target, replaced)
+
+    def swap_out():
+        unlink_directory(replaced)
+        parked.rename(replaced)
+
+    # The root passes the up-front inspection, then is replaced before it is enumerated.
+    fired = inject_at_first_listing(monkeypatch, root, swap_in, swap_out if restored else None)
+    [result] = session_call([root], ("list_skills", {}))
+
+    assert fired, "the root was never listed, so the replacement was never exercised"
+    flattened = json.dumps(result)
+    assert SECRET not in flattened
+    assert not [name for name in OUTSIDE_NAMES if name in flattened], flattened
+    # Whatever is reported must exist in the authorized root, nothing else.
+    assert listed_names(result) <= {"legit"}, result
+
+
+@pytest.fixture
+def case_insensitive_lookup(monkeypatch):
+    """Make `Foo` and `foo` the same directory entry for the lookups the library performs."""
+    if os.name == "nt":
+        return "native"
+    real_lstat = Path.lstat
+
+    def lstat(self):
+        try:
+            return real_lstat(self)
+        except FileNotFoundError:
+            for sibling in os.listdir(self.parent):
+                if sibling.lower() == self.name.lower():
+                    return real_lstat(self.parent / sibling)
+            raise
+
+    monkeypatch.setattr(Path, "lstat", lstat)
+    return "emulated"
+
+
+@pytest.fixture
+def two_roots(tmp_path):
+    tmp_path = tmp_path.resolve()
+    first, second, outside = tmp_path / "first", tmp_path / "second", tmp_path / "outside"
+    first.mkdir()
+    write_skill(second, "foo", manifest("foo", "Second root"))
+    write_skill(outside, "private", manifest("foo", SECRET))
+    return tmp_path, first, second, outside
+
+
+def outcome(result):
+    return None if result["isError"] else result["content"][0]["text"]
+
+
+@pytest.mark.parametrize("kind", LINK_KINDS)
+def test_cased_link_in_earlier_root_blocks_the_name_for_load_and_catalog(
+    two_roots, case_insensitive_lookup, kind,
+):
+    tmp_path, first, second, outside = two_roots
+    require_link(kind, outside / "private", tmp_path / "probe")
+    link_directory(kind, outside / "private", first / "Foo")
+
+    listing, load = session_call([first, second], ("list_skills", {}), ("load_skill", {"name": "foo"}))
+
+    assert load["isError"] and "Unauthorized path" in load["content"][0]["text"]
+    assert SECRET not in json.dumps([listing, load])
+    # Discovery must make the decision the exact-name load made: not listed, not reported.
+    assert listing["structuredContent"] == {"skills": [], "errors": []}
+
+
+def test_cased_directory_in_earlier_root_is_skipped_for_load_and_catalog(two_roots, case_insensitive_lookup):
+    _, first, second, _ = two_roots
+    write_skill(first, "Foo", manifest("foo", "Wrong case"))
+
+    listing, load = session_call([first, second], ("list_skills", {}), ("load_skill", {"name": "foo"}))
+
+    assert outcome(load) == manifest("foo", "Second root")
+    assert listing["structuredContent"] == {
+        "skills": [{"name": "foo", "description": "Second root"}], "errors": [],
+    }
