@@ -90,6 +90,8 @@ def list_skill_metadata(roots: tuple[Path, ...]) -> SkillCatalog:
     names_by_root = {}
     for root in roots:
         try:
+            # Inspect each root and its ancestors once per scan, not once per skill. The
+            # listing only proposes names; find_skill decides each one against the root.
             if resolve_plain_path(root) != root:
                 raise SkillError("Unauthorized path")
             names_by_root[root] = {name for name in os.listdir(root) if SKILL_NAME.fullmatch(name)}
@@ -99,7 +101,7 @@ def list_skill_metadata(roots: tuple[Path, ...]) -> SkillCatalog:
     catalog = SkillCatalog(skills=[], errors=[])
     for name in sorted(set().union(*names_by_root.values())):
         try:
-            skill = find_skill(roots, name, names_by_root=names_by_root)
+            skill = find_skill(roots, name, names_by_root=names_by_root, roots_inspected=True)
         except SkillError:
             # Use the same precedence as an explicit load, including unsafe entries.
             continue
