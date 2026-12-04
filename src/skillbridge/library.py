@@ -39,10 +39,25 @@ def is_link(path: Path) -> bool:
     return stat.S_ISLNK(path.lstat().st_mode)
 
 
-def resolve_plain_path(path: Path, parent: Path | None = None) -> Path:
-    """Inspect every component without following links, then check containment."""
-    current = Path(path.anchor)
-    for part in path.parts[1:]:
+def is_link_entry(entry: os.DirEntry) -> bool:
+    """Like is_link, from the attributes the directory listing already returned."""
+    if os.name == "nt":
+        attributes = entry.stat(follow_symlinks=False).st_file_attributes
+        return bool(attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+    return entry.is_symlink()
+
+
+def resolve_plain_path(
+    path: Path, parent: Path | None = None, *, inspected: Path | None = None,
+) -> Path:
+    """Inspect each component without following links, then check containment.
+
+    `inspected` is an ancestor whose own components the caller already inspected in this
+    request; only components below it are checked again. A link swapped in above it later
+    is caught by containment here and by the opened-path checks in read_open_file.
+    """
+    current = inspected or Path(path.anchor)
+    for part in path.relative_to(current).parts:
         current /= part
         if is_link(current):
             raise SkillError("Unauthorized path")
@@ -90,8 +105,13 @@ def find_skill(
     roots: tuple[Path, ...],
     name: str,
     *,
-    names_by_root: dict[Path, set[str]] | None = None,
+    entries_by_root: dict[Path, dict[str, os.DirEntry]] | None = None,
 ) -> Path:
+    """Return the first root's directory for `name`.
+
+    With `entries_by_root`, the caller inspected each root's ancestors for this request and
+    listed the roots; the listing then answers existence, exact case, links and type.
+    """
     if not SKILL_NAME.fullmatch(name):
         raise SkillError("Invalid skill name")
     if os.name == "nt" and WINDOWS_DEVICE.fullmatch(name):
@@ -99,13 +119,19 @@ def find_skill(
 
     for root in roots:
         try:
+            if entries_by_root is not None:
+                entry = entries_by_root[root].get(name)
+                if entry is None:
+                    continue
+                if is_link_entry(entry):
+                    raise SkillError("Unauthorized path")
+                if entry.is_dir(follow_symlinks=False):
+                    return root / name
+                continue
+
             skill = resolve_plain_path(root / name, root)
             # POSIX resolution can retain the input spelling on case-insensitive volumes.
-            if os.name == "nt":
-                exact = skill.name == name
-            else:
-                names = os.listdir(root) if names_by_root is None else names_by_root[root]
-                exact = name in names
+            exact = skill.name == name if os.name == "nt" else name in os.listdir(root)
             if exact and skill.is_dir():
                 return skill
         except (FileNotFoundError, NotADirectoryError):
@@ -162,8 +188,10 @@ def read_open_file(path: Path) -> str:
 
 
 def skill_file(skill: Path, parts: tuple[str, ...], missing: str) -> Path:
+    """Locate a file in a skill that find_skill returned during this request."""
     try:
-        file = resolve_plain_path(skill.joinpath(*parts), skill)
+        # find_skill inspected the root and its ancestors; recheck the skill and below.
+        file = resolve_plain_path(skill.joinpath(*parts), skill, inspected=skill.parent)
         if file.is_file():
             return file
     except (FileNotFoundError, NotADirectoryError):
