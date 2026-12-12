@@ -15,8 +15,6 @@ from skillbridge.library import SkillError
 from test_catalog_authorization import LINK_KINDS, link_directory, require_link, session_call
 
 
-# Removed once dependency inspection lands; strict, so an early pass fails loudly.
-DEPENDENCIES = pytest.mark.xfail(strict=True, reason="dependency inspection not implemented yet")
 
 SECRET = "Private fixture"
 
@@ -215,7 +213,6 @@ def companion_library(root):
     return root
 
 
-@DEPENDENCIES
 def test_d01_d04_inferred_companions_report_each_status_without_descriptions(companion_library):
     root = companion_library
     body = ('Call the Skill tool twice, for "grilling" and "domain-modeling".\n'
@@ -231,7 +228,6 @@ def test_d01_d04_inferred_companions_report_each_status_without_descriptions(com
     assert "Handoff private" not in json.dumps(result)
 
 
-@DEPENDENCIES
 def test_declared_companions_use_the_skillbridge_metadata_convention(companion_library):
     root = companion_library
     extra = "metadata:\n  skillbridge:\n    companions:\n      - grilling\n      - handoff\n"
@@ -241,7 +237,6 @@ def test_declared_companions_use_the_skillbridge_metadata_convention(companion_l
     }
 
 
-@DEPENDENCIES
 def test_d05_circular_companions_resolve_one_hop(root):
     make_skill(root, "alpha", manifest("alpha", body='Use the `beta` skill.\nUse the `alpha` skill.\n'))
     make_skill(root, "beta", manifest("beta", body='Use the `alpha` skill and the `gamma` skill.\n'))
@@ -251,7 +246,6 @@ def test_d05_circular_companions_resolve_one_hop(root):
     ]
 
 
-@DEPENDENCIES
 def test_d06_duplicate_references_are_deduplicated_preferring_declared(companion_library):
     root = companion_library
     extra = "metadata:\n  skillbridge:\n    companions: [grilling, grilling]\n"
@@ -262,7 +256,6 @@ def test_d06_duplicate_references_are_deduplicated_preferring_declared(companion
     ]
 
 
-@DEPENDENCIES
 def test_d11_unrelated_quoted_words_links_and_commands_are_not_companions(companion_library):
     root = companion_library
     body = ('The word "grilling" is quoted here. See [grilling](../grilling/SKILL.md).\n'
@@ -272,7 +265,6 @@ def test_d11_unrelated_quoted_words_links_and_commands_are_not_companions(compan
     assert companions(inspect([root], "unrelated")) == {"handoff": ("explicit_only", "inferred")}
 
 
-@DEPENDENCIES
 @pytest.mark.parametrize("kind", LINK_KINDS)
 def test_d13_unsafe_companion_location_is_unknown_without_disclosure(tmp_path, kind):
     root = tmp_path.resolve() / "skills"
@@ -289,7 +281,6 @@ def test_d13_unsafe_companion_location_is_unknown_without_disclosure(tmp_path, k
     assert SECRET not in json.dumps(result) and str(outside) not in json.dumps(result)
 
 
-@DEPENDENCIES
 def test_companion_candidates_are_bounded(root):
     body = "".join(f"Use the `c{index:02d}` skill.\n" for index in range(20))
     make_skill(root, "crowded", manifest("crowded", body=body))
@@ -301,7 +292,6 @@ def test_companion_candidates_are_bounded(root):
 
 # Requirements ----------------------------------------------------------------------------
 
-@DEPENDENCIES
 def test_d07_declared_runtime_and_cli_binaries(root):
     extra = "metadata:\n  openclaw:\n    requires:\n      bins: [python3, node, ffmpeg]\n"
     make_skill(root, "engine", manifest("engine", extra=extra))
@@ -311,7 +301,6 @@ def test_d07_declared_runtime_and_cli_binaries(root):
     }
 
 
-@DEPENDENCIES
 def test_d08_commands_in_code_are_inferred_without_arguments(root):
     body = ("Run:\n\n```bash\n$ python3 scripts/run.py --token SECRET-ARG\nnpx skills find query\n```\n"
             "Or `gh pr view 12`. Prose mentioning python3 or git is ignored.\n")
@@ -325,7 +314,6 @@ def test_d08_commands_in_code_are_inferred_without_arguments(root):
     assert "SECRET-ARG" not in flattened and "skills find" not in flattened and "pr view" not in flattened
 
 
-@DEPENDENCIES
 def test_d09_mcp_declarations_return_identifiers_only(root):
     openai = (
         "policy:\n  allow_implicit_invocation: true\n"
@@ -341,7 +329,6 @@ def test_d09_mcp_declarations_return_identifiers_only(root):
     assert "TOKEN-CANARY" not in json.dumps(result) and "example.invalid" not in json.dumps(result)
 
 
-@DEPENDENCIES
 def test_d10_claude_agents_and_allowed_tools(root):
     extra = 'agent: Explore\nallowed-tools: "Read, Grep, Bash(git log:*), TaskCreate, mcp__github__create_issue, Unknown"\n'
     body = 'Dispatch with subagent_type: "rust-review:rust-review-worker".\n'
@@ -357,7 +344,6 @@ def test_d10_claude_agents_and_allowed_tools(root):
     assert "git log" not in json.dumps(result)
 
 
-@DEPENDENCIES
 def test_allowed_tools_as_a_yaml_list(root):
     extra = "allowed-tools:\n  - Read\n  - WebFetch\n"
     make_skill(root, "listed-tools", manifest("listed-tools", extra=extra))
@@ -366,14 +352,12 @@ def test_allowed_tools_as_a_yaml_list(root):
     }
 
 
-@DEPENDENCIES
 def test_declared_and_inferred_duplicates_keep_the_declaration(root):
     extra = "metadata:\n  openclaw:\n    requires:\n      bins: [node]\n"
     make_skill(root, "both", manifest("both", extra=extra, body="```\nnode scripts/a.js\n```\n"))
     assert requirements(inspect([root], "both")) == {("runtime", "node", "declared", "SKILL.md")}
 
 
-@DEPENDENCIES
 def test_requirements_are_bounded_and_identifiers_validated(root):
     bins = ", ".join([f"tool{index:02d}" for index in range(40)] + ["x" * 65, "bad name", "a;b"])
     make_skill(root, "greedy", manifest("greedy", extra=f"metadata:\n  openclaw:\n    requires:\n      bins: [{bins}]\n"))
@@ -383,7 +367,6 @@ def test_requirements_are_bounded_and_identifiers_validated(root):
     assert result["warnings"] == ["Requirements exceed the limit of 32"]
 
 
-@DEPENDENCIES
 def test_d12_conflicting_invocation_metadata_is_reported_conservatively(root):
     conflict = "Invocation metadata conflicts; reporting explicit_only"
     make_skill(root, "auto-but-blocked", manifest("auto-but-blocked"),
@@ -396,7 +379,6 @@ def test_d12_conflicting_invocation_metadata_is_reported_conservatively(root):
         assert result["warnings"] == [conflict]
 
 
-@DEPENDENCIES
 def test_malformed_optional_metadata_gives_a_bounded_warning(root):
     make_skill(root, "bad-openai", manifest("bad-openai"), {"agents/openai.yaml": "dependencies: [unclosed\n"})
     result = inspect([root], "bad-openai")
@@ -406,10 +388,10 @@ def test_malformed_optional_metadata_gives_a_bounded_warning(root):
 
 @pytest.mark.parametrize("header, parsed", [
     pytest.param("a: &a [1, 2]\nb: &b [*a, *a, *a]\nc: &c [*b, *b, *b]\nd: [*c, *c, *c, *c]\n",
-                 True, id="aliases", marks=DEPENDENCIES),
-    pytest.param("cycle: &c [*c]\n", True, id="cycle", marks=DEPENDENCIES),
+                 True, id="aliases"),
+    pytest.param("cycle: &c [*c]\n", True, id="cycle"),
     pytest.param("deep: " + "[" * 5000 + "]" * 5000 + "\n", False, id="nesting"),
-    pytest.param("description2: " + "x" * 200_000 + "\n", True, id="oversized", marks=DEPENDENCIES),
+    pytest.param("description2: " + "x" * 200_000 + "\n", True, id="oversized"),
 ])
 def test_hostile_yaml_is_bounded(root, header, parsed):
     text = f"---\nname: hostile\ndescription: Legit\n{header}metadata:\n  openclaw:\n    requires:\n      bins: [node]\n---\n"
@@ -423,7 +405,6 @@ def test_hostile_yaml_is_bounded(root, header, parsed):
     assert result["invocation"] == ("automatic" if parsed else "unknown")
 
 
-@DEPENDENCIES
 def test_inspection_never_executes_scripts(root, tmp_path):
     marker = tmp_path.resolve() / "executed.txt"
     script = f"open({str(marker)!r}, 'w').write('ran')\n"
@@ -439,7 +420,6 @@ def test_inspection_never_executes_scripts(root, tmp_path):
 
 # MCP wire contract ---------------------------------------------------------------------
 
-@DEPENDENCIES
 def test_mcp_result_is_structured_and_errors_match_load_skill(root, tmp_path):
     make_skill(root, "wired", manifest("wired"), {"references/a.md": "a"})
     inspected, missing, invalid, load_missing = session_call(

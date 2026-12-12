@@ -30,6 +30,12 @@ class SkillCatalog:
 
 
 def frontmatter_metadata(name: str, text: str) -> tuple[SkillMetadata, bool]:
+    header, _ = split_frontmatter(text)
+    return document_metadata(name, compose_frontmatter(header))
+
+
+def split_frontmatter(text: str) -> tuple[str, str]:
+    """Return the frontmatter header and the body that follows it, newlines normalized."""
     lines = StringIO(text, newline=None)
     if lines.readline().removeprefix("\ufeff").rstrip("\n") != "---":
         raise SkillError("Missing frontmatter")
@@ -41,16 +47,23 @@ def frontmatter_metadata(name: str, text: str) -> tuple[SkillMetadata, bool]:
         header.append(line)
     else:
         raise SkillError("Unterminated frontmatter")
+    return "".join(header), lines.read()
 
+
+def compose_frontmatter(header: str) -> MappingNode:
+    """Compose the header as YAML nodes; no value is constructed and aliases are not expanded."""
     try:
-        document = yaml.compose("".join(header), Loader=yaml.SafeLoader)
+        document = yaml.compose(header, Loader=yaml.SafeLoader)
     except (yaml.YAMLError, RecursionError):
         raise SkillError("Malformed frontmatter") from None
     if document is None:
         raise SkillError("Missing frontmatter metadata")
     if not isinstance(document, MappingNode) or document.tag != "tag:yaml.org,2002:map":
         raise SkillError("Frontmatter must be a YAML mapping")
+    return document
 
+
+def document_metadata(name: str, document: MappingNode) -> tuple[SkillMetadata, bool]:
     fields: dict[str, str] = {}
     for key, value in document.value:
         if not isinstance(key, ScalarNode) or key.value not in (

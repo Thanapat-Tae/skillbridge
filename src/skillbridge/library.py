@@ -265,7 +265,10 @@ if os.name == "nt":
                 raise ctypes.WinError(ctypes.get_last_error())
             if info.attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
                 return None
-            if handle_path(handle) != extended_path(path):
+            try:
+                if handle_path(handle) != extended_path(path):
+                    return None
+            except SkillError:  # The path changed while it was being read: unverified.
                 return None
             if info.attributes & stat.FILE_ATTRIBUTE_DIRECTORY:
                 return True, 0

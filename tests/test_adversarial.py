@@ -275,13 +275,13 @@ def test_race_root_ancestor_swapped_with_link(homes, kind):
 
 # inspect_skill (plan v0.3.0, section 11) ------------------------------------------------
 
-INSPECTION = pytest.mark.xfail(strict=True, reason="inspect_skill not registered yet")
 CANARY = "OUTSIDE-CANARY"
 GUIDE = {"path": "docs/guide.txt", "kind": "other", "size_bytes": 16, "within_read_limit": True}
-INSPECT = ("inspect_skill", {"name": "example"}, [GUIDE])
+# Mid-swap the legitimate docs directory really is at docs-parked/; the attacker's guide.txt
+# is 15 bytes, so a foreign entry never matches either legitimate state.
+INSPECT = ("inspect_skill", {"name": "example"}, [GUIDE, {**GUIDE, "path": "docs-parked/guide.txt"}])
 
 
-@INSPECTION
 @pytest.mark.parametrize("kind", LINK_KINDS)
 @pytest.mark.parametrize("swapped", ["skill", "docs"])
 def test_race_inspection_while_directories_are_swapped_with_links(homes, kind, swapped):
@@ -291,7 +291,6 @@ def test_race_inspection_while_directories_are_swapped_with_links(homes, kind, s
     race([home / "skills"], *directory_swaps(kind, home / relative, evil / relative), [INSPECT, LOAD])
 
 
-@INSPECTION
 @pytest.mark.parametrize("kind", LINK_KINDS)
 def test_inventory_omits_linked_and_hard_linked_entries(homes, kind):
     from test_catalog_authorization import session_call
@@ -318,7 +317,6 @@ def test_inventory_omits_linked_and_hard_linked_entries(homes, kind):
         assert leak not in flattened, leak
 
 
-@INSPECTION
 def test_inventory_bounds_work_on_an_oversized_directory(homes, monkeypatch):
     from test_catalog_authorization import session_call
 
@@ -364,7 +362,6 @@ def test_inventory_bounds_work_on_an_oversized_directory(homes, monkeypatch):
     assert elapsed < 10, elapsed
 
 
-@INSPECTION
 def test_inventory_omits_names_that_are_not_valid_unicode(homes):
     from test_catalog_authorization import session_call
 
@@ -383,7 +380,6 @@ def test_inventory_omits_names_that_are_not_valid_unicode(homes):
     assert result["structuredContent"]["files"] == [GUIDE]
 
 
-@INSPECTION
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFOs need POSIX")
 def test_inventory_omits_nonregular_files(homes):
     from test_catalog_authorization import session_call

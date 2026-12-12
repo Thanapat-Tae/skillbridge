@@ -79,7 +79,7 @@ def test_stdio_tool_contract_and_retrieval(library):
 
     async def checks(session):
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}
-        assert set(tools) == {"load_skill", "read_reference", "list_skills"}
+        assert set(tools) == {"load_skill", "read_reference", "list_skills", "inspect_skill"}
         assert tools["list_skills"].annotations.readOnlyHint is True
         assert tools["list_skills"].inputSchema["properties"] == {}
         assert "conversation or task" in tools["list_skills"].description
@@ -494,7 +494,6 @@ def test_initialization_describes_explicit_manual_only_requests(tmp_path):
     )
 
 
-@pytest.mark.xfail(strict=True, reason="inspect_skill not registered yet")
 def test_stdio_exposes_exactly_four_read_only_tools_including_inspect_skill(library):
     first, second, _ = library
 

@@ -212,7 +212,6 @@ def test_cased_directory_in_earlier_root_is_skipped_for_load_and_catalog(two_roo
 
 # inspect_skill: enumeration must never authorize a name (plan v0.3.0, section 11) --------
 
-INSPECTION = pytest.mark.xfail(strict=True, reason="inspect_skill not registered yet")
 CANARY = "OUTSIDE-CANARY"
 
 
@@ -252,7 +251,6 @@ def inspected_homes(tmp_path):
     return tmp_path, home, evil
 
 
-@INSPECTION
 @pytest.mark.parametrize("kind", LINK_KINDS)
 @pytest.mark.parametrize("swapped", ["root", "skill", "references"])
 @pytest.mark.parametrize("restored", [False, True], ids=["stays-swapped", "restored-after-open"])
@@ -288,7 +286,6 @@ def test_inventory_swap_during_enumeration_never_discloses_outside_names(
     assert {entry["path"] for entry in files} <= {"references/legit.md"}, result
 
 
-@INSPECTION
 @pytest.mark.parametrize("kind", LINK_KINDS)
 def test_cased_link_in_earlier_root_blocks_inspection(two_roots, case_insensitive_lookup, kind):
     tmp_path, first, second, outside = two_roots

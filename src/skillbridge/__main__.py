@@ -9,6 +9,7 @@ from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from .catalog import SkillCatalog, list_skill_metadata
+from .inspection import SkillInspection, inspect_skill_metadata
 from .library import SkillError, configured_roots, find_skill, read_text, reference_parts, skill_file
 
 
@@ -24,7 +25,11 @@ INSTRUCTIONS = (
     "name takes precedence. Use `load_skill(name)` for that skill. For automatic "
     "selection, use catalog descriptions and continue without a skill if none is relevant. "
     "Load only selected skills, then call `read_reference(name, path)` only for a specific "
-    "supporting file needed by the loaded instructions."
+    "supporting file needed by the loaded instructions. "
+    "Call `inspect_skill(name)` only when you need a selected skill's supporting files, "
+    "companion skills or requirements, such as before relying on a companion or a local "
+    "tool. It never selects, loads or runs anything, and requirements it reports are hints, "
+    "not proof that they are installed."
 )
 
 
@@ -58,6 +63,15 @@ def create_server(roots: tuple[Path, ...]) -> FastMCP:
         """List names and descriptions for automatic selection by conversation or task."""
         try:
             return list_skill_metadata(roots)
+        except SkillError as error:
+            raise ToolError(str(error)) from None
+
+    @server.tool(annotations=annotations)
+    def inspect_skill(name: str) -> SkillInspection:
+        """Report one skill's supporting-file paths, kinds and sizes, companion-skill status and
+        declared or inferred requirements, without executing anything or returning contents."""
+        try:
+            return inspect_skill_metadata(roots, name)
         except SkillError as error:
             raise ToolError(str(error)) from None
 
