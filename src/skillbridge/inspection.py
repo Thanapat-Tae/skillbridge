@@ -72,9 +72,11 @@ LIMIT_WARNINGS = {
     "unreadable": "Some supporting files could not be inspected",
 }
 CONFLICT_WARNING = "Invocation metadata conflicts; reporting explicit_only"
+AMBIGUOUS_WARNING = "Invocation metadata is ambiguous; reporting explicit_only"
 OPENAI_WARNING = "agents/openai.yaml metadata could not be read"
 MAX_SEQUENCE = 64  # Items or tokens read from any one metadata list.
 LIST_WARNING = f"Some metadata lists exceed the limit of {MAX_SEQUENCE} items"
+INFERENCE_WARNING = f"Inference stopped after {MAX_SEQUENCE} matches"
 COMPANION_WARNING = f"Companion candidates exceed the limit of {MAX_COMPANIONS}"
 REQUIREMENT_WARNING = f"Requirements exceed the limit of {MAX_REQUIREMENTS}"
 OVERSIZED_WARNING = "Result exceeds 64 KiB; files were omitted"
@@ -100,17 +102,17 @@ HOST_TOOLS = frozenset({
     "WebFetch", "WebSearch", "Write",
 })
 
-# Companion inference accepts three documented positive forms only, and drops a match in
-# any sentence that negates it or that does not issue it as an instruction.
-SKILL_TOOL = re.compile(
-    rf"""\b(?i:call|invoke|use) the Skill tool(?: (?:once|twice|again))?,? (?:for|with) """
-    rf"""("{COMPANION[1:-1]}"(?:(?:,? and |, )"{COMPANION[1:-1]}")*)""")
-QUOTED_NAME = re.compile(rf'"{COMPANION}"')
-SKILL_CALL = re.compile(rf"""\bSkill\(\s*["']{COMPANION}["']\s*\)""")
-SKILL_PHRASE = re.compile(
-    rf"""\b(?i:invoke|use|load|run|call) the ([`"']){COMPANION}\1 skill\b""")
-NEGATION = re.compile(r"\b(?:not|never|no|avoid|without|unless|instead)\b|n't\b", re.IGNORECASE)
-INSTRUCTION_LEAD = re.compile(r"(?:^|[:;,]|\b(?:then|and|first))\s*\Z", re.IGNORECASE)
+# A companion is inferred only from a line that is, in its entirety, one instruction to invoke
+# one skill, optionally as a list item. Anything else on the line (a negation, a condition, a
+# second clause) means no inference: missing a companion is preferred to inventing one.
+NAME = COMPANION[1:-1]
+INVOCATION_LINE = re.compile(
+    r"(?:(?:[-*+]|\d{1,3}[.)])\s+)?(?:"
+    rf"(?i:use|invoke|load|run|call) the `(?P<phrase>{NAME})` skill"
+    rf'|(?i:use|invoke|call) the Skill tool (?:for|with) "(?P<tool>{NAME})"'
+    rf"""|`?Skill\((?P<quote>["'])(?P<call>{NAME})(?P=quote)\)`?"""
+    r")\.?")
+MAX_INVOCATION_LINE = 160
 FENCED_CODE = re.compile(r"^```[^\n]*\n(.*?)^```", re.MULTILINE | re.DOTALL)
 INLINE_CODE = re.compile(r"`([^`\n]{1,200})`")
 SUBAGENT = re.compile(r"""\bsubagent_type\s*[:=]\s*(["'])([^"'\n]{1,130})\1""")
@@ -156,11 +158,11 @@ def inspect_skill_metadata(roots: tuple[Path, ...], name: str) -> SkillInspectio
     truncated = bool(inventory.limits)
 
     candidates = [(entry, "declared") for entry in declared_companions(decision.document, notes)]
-    candidates += [(entry, "inferred") for entry in inferred_companions(decision.body)]
+    candidates += [(entry, "inferred") for entry in inferred_companions(decision.body, notes)]
     names = list(dict.fromkeys(entry for entry, _ in candidates if entry != name))
     requirements = {}
     found = [*declared_requirements(decision.document, decision.openai, notes),
-             *inferred_requirements(decision.body)]
+             *inferred_requirements(decision.body, notes)]
     for requirement in found:
         requirements.setdefault((requirement.kind, requirement.name), requirement)
     found = list(requirements.values())
@@ -168,6 +170,9 @@ def inspect_skill_metadata(roots: tuple[Path, ...], name: str) -> SkillInspectio
     if "lists" in notes:
         truncated = True
         warnings.append(LIST_WARNING)
+    if "inference" in notes:
+        truncated = True
+        warnings.append(INFERENCE_WARNING)
     if len(names) > MAX_COMPANIONS:
         names, truncated = names[:MAX_COMPANIONS], True
         warnings.append(COMPANION_WARNING)
@@ -190,8 +195,10 @@ def inspect_skill_metadata(roots: tuple[Path, ...], name: str) -> SkillInspectio
 class Invocation:
     """The one conservative invocation decision, for direct inspection and companions alike.
 
-    SKILL.md frontmatter decides; agents/openai.yaml can only make it stricter, and a
-    conflict between them reports explicit_only.
+    SKILL.md frontmatter decides; agents/openai.yaml can only make it stricter. A conflict,
+    or a policy that cannot be read with certainty (an alias, a merge key, a duplicate key,
+    a value that is not plainly true or false, or an unreadable agents/openai.yaml), reports
+    explicit_only: an explicit-only restriction is never weakened.
     """
 
     def __init__(self, skill: Path, name: str, text: str):
@@ -201,6 +208,8 @@ class Invocation:
             self.document = compose_frontmatter(header, AliasTrackingLoader)
             _, manual_only = document_metadata(name, self.document)
             self.invocation = "explicit_only" if manual_only else "automatic"
+            if policy(self.document, ("disable-model-invocation",)) is AMBIGUOUS:
+                self.restrict(AMBIGUOUS_WARNING)
         except SkillError as error:
             self.invocation = "unknown"
             self.warnings.append(f"Invalid skill metadata: {error}")
@@ -209,11 +218,19 @@ class Invocation:
         if isinstance(self.openai, str):
             self.warnings.append(self.openai)
             self.openai = None
-        implicit = flag(lookup(self.openai, "policy", "allow_implicit_invocation"))
-        if implicit is not None and self.invocation != "unknown" \
-                and implicit != (self.invocation == "automatic"):
+            self.restrict(AMBIGUOUS_WARNING)
+            return
+        implicit = policy(self.openai, ("policy", "allow_implicit_invocation"))
+        if implicit is AMBIGUOUS:
+            self.restrict(AMBIGUOUS_WARNING)
+        elif implicit is not None and implicit != (self.invocation == "automatic"):
+            self.restrict(CONFLICT_WARNING)
+
+    def restrict(self, warning: str) -> None:
+        if self.invocation != "unknown":
             self.invocation = "explicit_only"
-            self.warnings.append(CONFLICT_WARNING)
+            if warning not in self.warnings:
+                self.warnings.append(warning)
 
 
 def file_kind(path: str) -> str:
@@ -261,12 +278,34 @@ def strings(node: Node | None, notes: set[str]) -> list[str]:
     return [] if value is None else [value]
 
 
-def flag(node: Node | None) -> bool | None:
-    node = plain(node)
-    if isinstance(node, ScalarNode) and node.tag == "tag:yaml.org,2002:bool" \
-            and node.value.lower() in ("true", "false"):
-        return node.value.lower() == "true"
-    return None
+AMBIGUOUS = object()
+
+
+def policy(node: MappingNode | None, keys: tuple[str, ...]):
+    """A boolean invocation setting: True, False, None when absent, or AMBIGUOUS.
+
+    Unlike other extraction, uncertainty here is not "absent": an alias, merge key or
+    duplicate key could hide a restriction, so the caller treats it as one.
+    """
+    for key in keys:
+        if node is None:
+            return None
+        if getattr(node, "aliased", False) or not isinstance(node, MappingNode):
+            return AMBIGUOUS
+        if any(name.tag == "tag:yaml.org,2002:merge" for name, _ in node.value):
+            return AMBIGUOUS
+        matches = [value for name, value in node.value
+                   if isinstance(name, ScalarNode) and name.value == key]
+        if len(matches) > 1:
+            return AMBIGUOUS
+        node = matches[0] if matches else None
+    if node is None:
+        return None
+    if getattr(node, "aliased", False) or not isinstance(node, ScalarNode) \
+            or node.tag != "tag:yaml.org,2002:bool" or node.style is not None \
+            or node.value.lower() not in ("true", "false"):
+        return AMBIGUOUS
+    return node.value.lower() == "true"
 
 
 def openai_metadata(skill: Path) -> MappingNode | str | None:
@@ -289,25 +328,20 @@ def declared_companions(document: MappingNode | None, notes: set[str]) -> list[s
     return [value for value in values if re.fullmatch(COMPANION, value)]
 
 
-def instruction(body: str, start: int, *, imperative: bool) -> bool:
-    """Whether the sentence up to `start` issues an instruction rather than negating one."""
-    sentence = body[max(body.rfind(mark, 0, start) for mark in ".!?\n") + 1:start]
-    if NEGATION.search(sentence):
-        return False
-    return not imperative or bool(INSTRUCTION_LEAD.search(sentence))
-
-
-def inferred_companions(body: str) -> list[str]:
+def inferred_companions(body: str, notes: set[str]) -> list[str]:
+    """One pass over the lines; at most MAX_SEQUENCE matches, noting when more remain."""
     found = []
-    for match in SKILL_TOOL.finditer(body):
-        if instruction(body, match.start(), imperative=True):
-            found += [(match.start(1) + quoted.start(), quoted[1])
-                      for quoted in QUOTED_NAME.finditer(match[1])]
-    found += [(match.start(), match[1]) for match in SKILL_CALL.finditer(body)
-              if instruction(body, match.start(), imperative=False)]
-    found += [(match.start(), match[2]) for match in SKILL_PHRASE.finditer(body)
-              if instruction(body, match.start(), imperative=True)]
-    return [name for _, name in sorted(found)]
+    for line in body.splitlines():
+        line = line.strip()
+        if len(line) > MAX_INVOCATION_LINE:
+            continue
+        match = INVOCATION_LINE.fullmatch(line)
+        if match:
+            if len(found) == MAX_SEQUENCE:
+                notes.add("inference")
+                break
+            found.append(match["phrase"] or match["tool"] or match["call"])
+    return found
 
 
 def companion_status(roots: tuple[Path, ...], name: str) -> str:
@@ -367,7 +401,7 @@ def declared_requirements(document: MappingNode | None, openai: MappingNode | No
             yield SkillRequirement("mcp", value, "declared", OPENAI_SOURCE)
 
 
-def inferred_requirements(body: str):
+def inferred_requirements(body: str, notes: set[str]):
     """Only the first word of command lines in code, and only well-known commands."""
     commands = []
     for block in FENCED_CODE.finditer(body):
@@ -381,6 +415,7 @@ def inferred_requirements(body: str):
 
     for count, match in enumerate(SUBAGENT.finditer(body)):
         if count == MAX_SEQUENCE:
+            notes.add("inference")
             break
         if AGENT.match(match[2]):
             yield SkillRequirement("agent", match[2], "inferred", SKILL_SOURCE)

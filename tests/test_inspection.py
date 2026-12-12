@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from skillbridge import inspection
+from skillbridge.catalog import list_skill_metadata
 from skillbridge.library import SkillError
 from test_catalog_authorization import LINK_KINDS, link_directory, require_link, session_call
 
@@ -204,8 +206,8 @@ def companion_library(root):
 
 def test_d01_d04_inferred_companions_report_each_status_without_descriptions(companion_library):
     root = companion_library
-    body = ('Call the Skill tool twice, for "grilling" and "domain-modeling".\n'
-            'Then invoke the `handoff` skill, and use the `broken` skill.\n')
+    body = ('Call the Skill tool for "grilling".\n- Use the Skill tool with "domain-modeling".\n'
+            '2. Invoke the `handoff` skill.\nSkill("broken")\n')
     make_skill(root, "grill-with-docs", manifest("grill-with-docs", body=body))
     result = inspect([root], "grill-with-docs")
     assert result["companions"] == [
@@ -238,7 +240,7 @@ def test_d05_circular_companions_resolve_one_hop(root):
 def test_d06_duplicate_references_are_deduplicated_preferring_declared(companion_library):
     root = companion_library
     extra = "metadata:\n  skillbridge:\n    companions: [grilling, grilling]\n"
-    body = 'Use the `grilling` skill. Call the Skill tool for "grilling".\n'
+    body = 'Use the `grilling` skill.\nCall the Skill tool for "grilling".\n'
     make_skill(root, "dupes", manifest("dupes", extra=extra, body=body))
     assert inspect([root], "dupes")["companions"] == [
         {"name": "grilling", "status": "available", "evidence": "declared", "source": "SKILL.md"},
@@ -249,7 +251,7 @@ def test_d11_unrelated_quoted_words_links_and_commands_are_not_companions(compan
     root = companion_library
     body = ('The word "grilling" is quoted here. See [grilling](../grilling/SKILL.md).\n'
             "Type /grilling to start. `grilling` is also a name. Skills like 'handoff' exist.\n"
-            "Only this is an invocation: use the `handoff` skill.\n")
+            "Only the next line is an invocation:\nUse the `handoff` skill.\n")
     make_skill(root, "unrelated", manifest("unrelated", body=body))
     assert companions(inspect([root], "unrelated")) == {"handoff": ("explicit_only", "inferred")}
 
@@ -371,8 +373,9 @@ def test_d12_conflicting_invocation_metadata_is_reported_conservatively(root):
 def test_malformed_optional_metadata_gives_a_bounded_warning(root):
     make_skill(root, "bad-openai", manifest("bad-openai"), {"agents/openai.yaml": "dependencies: [unclosed\n"})
     result = inspect([root], "bad-openai")
-    assert result["warnings"] == ["agents/openai.yaml metadata could not be read"]
-    assert result["requirements"] == [] and result["invocation"] == "automatic"
+    assert result["warnings"] == ["agents/openai.yaml metadata could not be read",
+                                  "Invocation metadata is ambiguous; reporting explicit_only"]
+    assert result["requirements"] == [] and result["invocation"] == "explicit_only"
 
 
 @pytest.mark.parametrize("header, parsed", [
@@ -503,8 +506,10 @@ def test_parser_failures_never_reach_the_client(root):
     make_skill(root, "bad-escape", manifest("bad-escape"),
                {"agents/openai.yaml": 'dependencies:\n  tools:\n    - {type: mcp, value: "\\U00110000"}\n'})
     result = inspect([root], "bad-escape")
-    assert result["warnings"] == ["agents/openai.yaml metadata could not be read"]
-    assert result["invocation"] == "automatic"
+    # The unreadable file might restrict invocation, so the result does not assume it doesn't.
+    assert result["warnings"] == ["agents/openai.yaml metadata could not be read",
+                                  "Invocation metadata is ambiguous; reporting explicit_only"]
+    assert result["invocation"] == "explicit_only"
     make_skill(root, "bad-front", '---\nname: bad-front\ndescription: "\\U00110000"\n---\n')
     front = inspect([root], "bad-front")
     assert front["invocation"] == "unknown"
@@ -531,6 +536,14 @@ def test_companion_status_uses_the_same_invocation_decision(root):
     "Never invoke the `handoff` skill unless asked.\n",
     "You must not, under any circumstances, load the `handoff` skill.\n",
     "Avoid it: don't call the `handoff` skill.\n",
+    "Use the `handoff` skill only if the user asks.\n",
+    "If needed, use the `handoff` skill.\n",
+    "Use the `handoff` skill or skip this step.\n",
+    "Then invoke the `handoff` skill, and use the `grilling` skill.\n",
+    'Call the Skill tool for "handoff" and "grilling".\n',
+    'Never run Skill("handoff").\n',
+    "Use the 'handoff' skill.\n",
+    "> Use the `handoff` skill.\n",
 ])
 def test_ambiguous_and_negative_mentions_are_not_companions(root, body):
     make_skill(root, "handoff", manifest("handoff"))
@@ -539,10 +552,12 @@ def test_ambiguous_and_negative_mentions_are_not_companions(root, body):
 
 
 @pytest.mark.parametrize("body, expected", [
-    ('Call the Skill tool twice, for "grilling" and "domain-modeling".\n', ["grilling", "domain-modeling"]),
-    ('Use the Skill tool with "grilling".\n', ["grilling"]),
-    ("Then invoke the `handoff` skill, and use the `grilling` skill.\n", ["handoff", "grilling"]),
-    ('Run Skill("grilling") first.\n', ["grilling"]),
+    ('Call the Skill tool for "grilling".\n', ["grilling"]),
+    ('Use the Skill tool with "grilling"\n', ["grilling"]),
+    ("Use the `grilling` skill.\n  - Invoke the `handoff` skill.\n", ["grilling", "handoff"]),
+    ("1. Load the `grilling` skill.\n2) Run the `handoff` skill.\n", ["grilling", "handoff"]),
+    ('Skill("grilling")\n`Skill(\'handoff\')`\n', ["grilling", "handoff"]),
+    ("```\nSkill('grilling')\n```\n", ["grilling"]),
 ])
 def test_documented_invocation_forms_are_inferred(root, body, expected):
     make_skill(root, "forms", manifest("forms", body=body))
@@ -584,3 +599,84 @@ def test_full_mcp_result_fits_64_kib(root):
     make_skill(root, "narrow", manifest("narrow"), dict(list(files.items())[:20]))
     control = inspection_result(inspect_skill_metadata((root,), "narrow"))
     assert len(control.structuredContent["files"]) == 20 and not control.structuredContent["truncated"]
+
+
+# Second review --------------------------------------------------------------------------
+
+AMBIGUOUS = "Invocation metadata is ambiguous; reporting explicit_only"
+
+
+@pytest.mark.parametrize("openai", [
+    "x: &f false\npolicy:\n  allow_implicit_invocation: *f\n",
+    "base: &b {allow_implicit_invocation: false}\npolicy: *b\n",
+    "base: &b {allow_implicit_invocation: false}\npolicy:\n  <<: *b\n",
+    "policy:\n  allow_implicit_invocation: true\n  allow_implicit_invocation: false\n",
+    "policy:\n  allow_implicit_invocation: 'false'\n",
+    "policy:\n  allow_implicit_invocation: no\n",
+    "policy:\n  allow_implicit_invocation: ~\n",
+    "policy: false\n",
+], ids=["alias-value", "alias-policy", "merge", "duplicate", "quoted", "yaml11", "null", "scalar"])
+def test_uncertain_openai_policies_never_weaken_explicit_only(root, openai):
+    make_skill(root, "uncertain", manifest("uncertain"), {"agents/openai.yaml": openai})
+    make_skill(root, "parent", manifest("parent", body="Use the `uncertain` skill.\n"))
+    result = inspect([root], "uncertain")
+    assert (result["invocation"], result["warnings"]) == ("explicit_only", [AMBIGUOUS])
+    assert companions(inspect([root], "parent")) == {"uncertain": ("explicit_only", "inferred")}
+
+
+@pytest.mark.parametrize("openai, invocation, warnings", [
+    ("policy:\n  allow_implicit_invocation: true\n", "automatic", []),
+    ("policy:\n  allow_implicit_invocation: false\n", "explicit_only",
+     ["Invocation metadata conflicts; reporting explicit_only"]),
+    ("policy:\n  other: 1\n", "automatic", []),
+    ("interface:\n  display_name: X\n", "automatic", []),
+])
+def test_plain_openai_policies_are_controls(root, openai, invocation, warnings):
+    make_skill(root, "plain", manifest("plain"), {"agents/openai.yaml": openai})
+    result = inspect([root], "plain")
+    assert (result["invocation"], result["warnings"]) == (invocation, warnings)
+
+
+def test_alias_and_merge_affected_frontmatter_policies_are_conservative(tmp_path):
+    root = tmp_path.resolve() / "skills"
+    make_skill(root, "aliased", "---\nname: aliased\ndescription: x\nv: &f false\n"
+                                "disable-model-invocation: *f\n---\n")
+    make_skill(root, "merged", "---\nname: merged\ndescription: x\n"
+                               "<<: {disable-model-invocation: true}\n---\n")
+    make_skill(root, "plain", manifest("plain"))
+    aliased = inspect([root], "aliased")
+    assert (aliased["invocation"], aliased["warnings"]) == ("explicit_only", [AMBIGUOUS])
+    merged = inspect([root], "merged")
+    assert merged["invocation"] == "unknown"
+    assert merged["warnings"] == ["Invalid skill metadata: Frontmatter merge keys are not supported"]
+    catalog = list_skill_metadata((root,))
+    assert [entry.name for entry in catalog.skills] == ["aliased", "plain"]
+    assert [(entry.name, entry.error) for entry in catalog.errors] == [
+        ("merged", "Frontmatter merge keys are not supported")]
+
+
+def test_companion_inference_is_one_pass_over_lines(root, monkeypatch):
+    calls = []
+    real = inspection.INVOCATION_LINE
+
+    class Counting:
+        def fullmatch(self, line):
+            calls.append(len(line))
+            return real.fullmatch(line)
+
+    monkeypatch.setattr(inspection, "INVOCATION_LINE", Counting())
+    lines = ['Skill("a")', "x " * 500, "Use the `b` skill."] * 30
+    found = inspection.inferred_companions("\n".join(lines), set())
+    # Each short line is matched once; over-long lines are skipped without a regex.
+    assert len(calls) == 60 and max(calls) <= inspection.MAX_INVOCATION_LINE
+    assert found == ["a", "b"] * 30
+
+
+@pytest.mark.parametrize("count, truncated", [(64, False), (65, True)])
+def test_inference_truncation_is_reported(root, count, truncated):
+    make_skill(root, "many", manifest("many", body="Use the `grilling` skill.\n" * count))
+    make_skill(root, "agents", manifest("agents", body='subagent_type: "worker"\n' * count))
+    for name in ("many", "agents"):
+        result = inspect([root], name)
+        assert result["truncated"] is truncated
+        assert result["warnings"] == (["Inference stopped after 64 matches"] if truncated else [])

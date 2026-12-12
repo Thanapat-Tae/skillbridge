@@ -4,11 +4,16 @@ from dataclasses import dataclass
 from io import StringIO
 import os
 from pathlib import Path
+import re
 
 import yaml
 from yaml.nodes import MappingNode, ScalarNode
 
 from .library import SKILL_NAME, SkillError, find_skill, read_text, resolve_plain_path, skill_file
+
+
+# YAML escapes can produce lone surrogates, which no JSON response can carry.
+SURROGATE = re.compile("[\ud800-\udfff]")
 
 
 @dataclass
@@ -66,6 +71,9 @@ def compose_frontmatter(header: str, loader: type[yaml.SafeLoader] = yaml.SafeLo
 def document_metadata(name: str, document: MappingNode) -> tuple[SkillMetadata, bool]:
     fields: dict[str, str] = {}
     for key, value in document.value:
+        # A merge key could carry disable-model-invocation where this reader cannot see it.
+        if key.tag == "tag:yaml.org,2002:merge":
+            raise SkillError("Frontmatter merge keys are not supported")
         if not isinstance(key, ScalarNode) or key.value not in (
             "name", "description", "disable-model-invocation",
         ):
@@ -88,6 +96,8 @@ def document_metadata(name: str, document: MappingNode) -> tuple[SkillMetadata, 
             or not value.value.strip()
         ):
             raise SkillError(f"Frontmatter {field} must be a non-empty string")
+        elif SURROGATE.search(value.value):
+            raise SkillError("Malformed frontmatter")
         fields[field] = value.value
 
     for field in ("name", "description"):

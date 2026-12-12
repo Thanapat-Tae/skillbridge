@@ -8,7 +8,8 @@ from typing import Annotated
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import CallToolResult, ToolAnnotations
-from pydantic import ConfigDict, Field
+from pydantic import Field, model_validator
+from pydantic_core import PydanticCustomError
 
 from .catalog import SkillCatalog, list_skill_metadata
 from .inspection import SkillInspection, inspect_skill_metadata, inspection_result
@@ -84,12 +85,19 @@ def create_server(roots: tuple[Path, ...]) -> FastMCP:
             raise ToolError(str(error)) from None
 
     # FastMCP validates arguments with its own model, which ignores unknown fields. Make
-    # inspect_skill refuse them, and advertise that; the legacy tools keep their contracts.
+    # inspect_skill refuse them with one fixed error, however many there are and whatever
+    # their names, and advertise that; the legacy tools keep their contracts.
     tool = server._tool_manager.get_tool("inspect_skill")
-    arguments = tool.fn_metadata.arg_model
-    tool.fn_metadata.arg_model = type(arguments.__name__, (arguments,), {
-        "model_config": ConfigDict(**arguments.model_config, extra="forbid"),
-    })
+
+    class InspectArguments(tool.fn_metadata.arg_model):
+        @model_validator(mode="before")
+        @classmethod
+        def refuse_unknown(cls, data):
+            if isinstance(data, dict) and data.keys() - {"name"}:
+                raise PydanticCustomError("extra_forbidden", "Extra inputs are not permitted")
+            return data
+
+    tool.fn_metadata.arg_model = InspectArguments
     tool.parameters["additionalProperties"] = False
     return server
 

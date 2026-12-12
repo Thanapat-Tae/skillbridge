@@ -80,7 +80,7 @@ def build_inspection_library(root: Path) -> dict[str, dict]:
     skill("minimal")
     skill("typical",
           "metadata:\n  openclaw:\n    requires:\n      bins: [python3, ffmpeg]\n",
-          'Call the Skill tool for "companion-a". Then use the `companion-b` skill.\n'
+          'Call the Skill tool for "companion-a".\nUse the `companion-b` skill.\n'
           "```bash\npython3 scripts/run.py --input x\nnpx tool check\n```\n",
           [("scripts/run.py", 2_000), ("scripts/lib/util.py", 1_000), ("references/guide.md", 8_000),
            ("references/api.md", 12_000), ("assets/logo.svg", 3_000),

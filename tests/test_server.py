@@ -329,6 +329,58 @@ def test_list_skills_isolates_invalid_yaml_escapes_to_their_skill(tmp_path):
     run_client([root], checks)
 
 
+def test_list_skills_isolates_unencodable_unicode_and_keeps_valid_unicode(tmp_path):
+    # YAML escapes can produce lone surrogates, which made the whole response unserializable.
+    root = tmp_path.resolve() / "skills"
+    write_manifest(root, "lone", '---\nname: lone\ndescription: "bad \\uD800 here"\n---\n')
+    write_manifest(root, "paired", '---\nname: paired\ndescription: "\\uD83D\\uDE00"\n---\n')
+    write_manifest(root, "literal", "---\nname: literal\ndescription: Caf\u00e9 \U0001F600 \u4e2d\n---\n")
+    write_manifest(root, "escaped", '---\nname: escaped\ndescription: "\\U0001F600 \\u00e9"\n---\n')
+
+    async def checks(session):
+        result = await session.call_tool("list_skills", {})
+        assert not result.isError
+        assert result.structuredContent == {
+            "skills": [
+                {"name": "escaped", "description": "\U0001F600 \u00e9"},
+                {"name": "literal", "description": "Caf\u00e9 \U0001F600 \u4e2d"},
+            ],
+            "errors": [
+                {"name": "lone", "error": "Malformed frontmatter"},
+                {"name": "paired", "error": "Malformed frontmatter"},
+            ],
+        }
+        inspected = await session.call_tool("inspect_skill", {"name": "lone"})
+        assert inspected.structuredContent["warnings"] == ["Invalid skill metadata: Malformed frontmatter"]
+
+    run_client([root], checks)
+
+
+def test_validation_errors_are_bounded_for_every_tool(library):
+    huge = "k" * 200_000
+
+    async def checks(session):
+        for arguments in [
+            {"name": "example", **{f"k{index}": index for index in range(5000)}},
+            {"name": "example", huge: 1},
+            {"name": ["a" * 1000] * 200, "extra": huge},
+        ]:
+            result = await session.call_tool("inspect_skill", arguments)
+            assert result.isError and len(result.content[0].text) < 1024
+            assert "Extra inputs are not permitted" in result.content[0].text
+        for tool, arguments in [
+            ("load_skill", {"name": [huge] * 50}),
+            ("read_reference", {"name": {huge: huge}, "path": [huge]}),
+            ("inspect_skill", {"name": [huge] * 50}),
+        ]:
+            result = await session.call_tool(tool, arguments)
+            assert result.isError and len(result.content[0].text) < 1024
+        # Legacy tools still ignore unknown arguments.
+        assert not (await session.call_tool("load_skill", {"name": "example", huge: 1})).isError
+
+    run_client(library, checks)
+
+
 def test_list_skills_reports_metadata_errors_without_falling_back(tmp_path):
     tmp_path = tmp_path.resolve()
     first, second = tmp_path / "first", tmp_path / "second"
