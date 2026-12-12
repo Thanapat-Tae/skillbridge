@@ -17,14 +17,20 @@ The tool never runs, installs or probes anything.
 
 ## Security
 
-- Before a file name or size is reported, the server verifies the object itself
-  rather than trusting a directory listing. Symlinks, junctions, hard links,
-  reparse points, hidden names and entries replaced during the walk are omitted.
+- Each directory is listed through a verified open handle or descriptor, and
+  every entry must be the object its listing named before its name or size is
+  reported. Symlinks, junctions, hard links, reparse points and hidden names are
+  omitted. Entries that cannot be verified are withheld with a fixed warning.
 - Budgets cap every inspection: 512 entries examined, depth 4, 128 files, 16
-  companions, 32 requirements and a 64 KiB result.
-- YAML metadata is read as nodes at fixed keys, and only narrow identifiers are
-  returned. URLs, headers, environment values, arguments and descriptions never
-  are.
+  companions, 32 requirements, 64 items per metadata list, and 64 KiB for the
+  complete serialized MCP result. Reaching any budget is reported.
+- YAML metadata is read as nodes at fixed keys. Values reached through YAML
+  aliases are ignored, only complete narrow identifiers are returned, and
+  malformed YAML yields a fixed warning.
+- Companion status uses the same invocation decision as direct inspection.
+- `inspect_skill` refuses arguments other than `name`. A manual-only skill can
+  be inspected by exact name, like `load_skill`; ChatGPT is told to do so only
+  on an explicit request.
 
 ## Compatibility
 
@@ -35,9 +41,9 @@ the new tool. No configuration changes are needed.
 
 ## Known limitations
 
-- Inference is deliberately narrow. Unusual phrasing will not be detected, and
-  some quoted words in a Skill tool sentence may be reported as missing
-  companions.
+- Inference is deliberately narrow: three instruction forms for companions,
+  and well-known command names in code for requirements. Unusual phrasing is not
+  detected.
 - Local verification ran on Windows only. POSIX-specific tests run in CI.
 - `inspect_skill` has not yet been checked live in ChatGPT.
 
