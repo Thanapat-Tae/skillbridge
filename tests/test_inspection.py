@@ -53,17 +53,6 @@ def requirements(result):
             for entry in result["requirements"]}
 
 
-def test_oversized_result_drops_trailing_files_to_fit_64_kib():
-    from skillbridge.inspection import SkillFile, SkillInspection, fit_result
-
-    files = [SkillFile(f"references/{'é' * 600}{index:03d}.md", "reference", 1, True) for index in range(128)]
-    result = fit_result(SkillInspection("big", "automatic", files, [], [], False, []))
-    encoded = json.dumps(asdict(result), ensure_ascii=False, separators=(",", ":")).encode()
-    assert len(encoded) <= 64 * 1024
-    assert 0 < len(result.files) < 128 and result.files == files[:len(result.files)]
-    assert result.truncated and result.warnings == ["Result exceeds 64 KiB; files were omitted"]
-
-
 @pytest.fixture
 def root(tmp_path):
     return tmp_path.resolve() / "skills"
@@ -432,3 +421,166 @@ def test_mcp_result_is_structured_and_errors_match_load_skill(root, tmp_path):
     assert invalid["isError"] and invalid["content"][0]["text"].endswith("Invalid skill name")
     assert missing["content"][0]["text"].replace("inspect_skill", "load_skill") == load_missing["content"][0]["text"]
     assert str(tmp_path.resolve()) not in json.dumps([inspected, missing, invalid])
+
+
+# Review findings (v0.3.0 remediation) ----------------------------------------------------
+
+LEAK = "ALIAS-CANARY"
+
+
+def test_alias_derived_values_are_never_extracted(root):
+    """Finding 2: an alias could copy an unrelated setting into an extracted field."""
+    openai = (
+        "env:\n  SETTING: &leak " + LEAK + "\n  LIST: &tools [{type: mcp, value: " + LEAK + "-2}]\n"
+        "dependencies:\n  tools:\n"
+        "    - type: mcp\n      value: *leak\n"
+        "    - type: mcp\n      value: github\n"
+    )
+    extra = (
+        "unrelated: &leak " + LEAK + "\nbinlist: &bins [" + LEAK + "-3]\n"
+        "agent: *leak\nallowed-tools: *leak\n"
+        "metadata:\n  openclaw:\n    requires:\n      bins: [*leak, node]\n"
+        "  skillbridge:\n    companions: [*leak]\n"
+    )
+    make_skill(root, "aliased", manifest("aliased", extra=extra), {"agents/openai.yaml": openai})
+    make_skill(root, "aliased-lists", manifest("aliased-lists", extra=(
+        "x: &bins [" + LEAK.lower() + "]\nmetadata:\n  openclaw:\n    requires:\n      bins: *bins\n")),
+        {"agents/openai.yaml": "x: &t [{type: mcp, value: leaked}]\ndependencies:\n  tools: *t\n"})
+    result = inspect([root], "aliased")
+    assert requirements(result) == {
+        ("runtime", "node", "declared", "SKILL.md"), ("mcp", "github", "declared", "agents/openai.yaml"),
+    }
+    assert result["companions"] == []
+    assert LEAK not in json.dumps(result) and LEAK.lower() not in json.dumps(result)
+    lists = inspect([root], "aliased-lists")
+    assert lists["requirements"] == [] and "leaked" not in json.dumps(lists)
+
+
+def test_allowed_tools_tokens_are_bounded_while_scanning(root, monkeypatch):
+    """Finding 3: every token was matched before the first 64 were kept."""
+    import skillbridge.inspection as inspection
+
+    scanned = [0]
+    real = inspection.ALLOWED_TOOL
+
+    class Counting:
+        def finditer(self, text):
+            for match in real.finditer(text):
+                scanned[0] += 1
+                yield match
+
+    monkeypatch.setattr(inspection, "ALLOWED_TOOL", Counting())
+    tools = ", ".join(["Read"] * 300)
+    make_skill(root, "many-tools", manifest("many-tools", extra=f'allowed-tools: "{tools}, Grep"\n'))
+    result = inspect([root], "many-tools")
+    assert scanned[0] <= 65, scanned[0]
+    assert requirements(result) == {("host_tool", "Read", "declared", "SKILL.md")}
+    assert result["truncated"] is True
+    assert result["warnings"] == ["Some metadata lists exceed the limit of 64 items"]
+
+
+@pytest.mark.parametrize("where", ["bins", "openai"])
+def test_metadata_lists_beyond_the_limit_are_reported(root, where):
+    """Finding 3: the 65th distinct item vanished with truncated=false and no warning."""
+    items = ["node"] * 64 + ["deno"]
+    if where == "bins":
+        extra = f"metadata:\n  openclaw:\n    requires:\n      bins: [{', '.join(items)}]\n"
+        make_skill(root, "long", manifest("long", extra=extra))
+    else:
+        tools = "".join(f"    - type: mcp\n      value: {'srv' if i < 64 else 'other'}\n" for i in range(65))
+        make_skill(root, "long", manifest("long"), {"agents/openai.yaml": f"dependencies:\n  tools:\n{tools}"})
+    result = inspect([root], "long")
+    assert result["truncated"] is True
+    assert result["warnings"] == ["Some metadata lists exceed the limit of 64 items"]
+    make_skill(root, "exact", manifest("exact", extra=(
+        "metadata:\n  openclaw:\n    requires:\n      bins: [" + ", ".join(["node"] * 64) + "]\n")))
+    control = inspect([root], "exact")
+    assert control["truncated"] is False and control["warnings"] == []
+
+
+def test_parser_failures_never_reach_the_client(root):
+    """Finding 3: an invalid escape surfaced as a raw chr() error."""
+    make_skill(root, "bad-escape", manifest("bad-escape"),
+               {"agents/openai.yaml": 'dependencies:\n  tools:\n    - {type: mcp, value: "\\U00110000"}\n'})
+    result = inspect([root], "bad-escape")
+    assert result["warnings"] == ["agents/openai.yaml metadata could not be read"]
+    assert result["invocation"] == "automatic"
+    make_skill(root, "bad-front", '---\nname: bad-front\ndescription: "\\U00110000"\n---\n')
+    front = inspect([root], "bad-front")
+    assert front["invocation"] == "unknown"
+    assert front["warnings"] == ["Invalid skill metadata: Malformed frontmatter"]
+
+
+def test_companion_status_uses_the_same_invocation_decision(root):
+    """Finding 4: a companion blocked by agents/openai.yaml was reported as available."""
+    make_skill(root, "blocked", manifest("blocked"),
+               {"agents/openai.yaml": "policy:\n  allow_implicit_invocation: false\n"})
+    make_skill(root, "allowed", manifest("allowed"),
+               {"agents/openai.yaml": "policy:\n  allow_implicit_invocation: true\n"})
+    extra = "metadata:\n  skillbridge:\n    companions: [blocked, allowed]\n"
+    make_skill(root, "parent", manifest("parent", extra=extra))
+    assert inspect([root], "blocked")["invocation"] == "explicit_only"
+    assert companions(inspect([root], "parent")) == {
+        "blocked": ("explicit_only", "declared"), "allowed": ("available", "declared"),
+    }
+
+
+@pytest.mark.parametrize("body", [
+    'The Skill tool accepts modes "fast" and "slow".\n',
+    "Do not use the `handoff` skill.\n",
+    "Never invoke the `handoff` skill unless asked.\n",
+    "You must not, under any circumstances, load the `handoff` skill.\n",
+    "Avoid it: don't call the `handoff` skill.\n",
+])
+def test_ambiguous_and_negative_mentions_are_not_companions(root, body):
+    make_skill(root, "handoff", manifest("handoff"))
+    make_skill(root, "mentions", manifest("mentions", body=body))
+    assert inspect([root], "mentions")["companions"] == []
+
+
+@pytest.mark.parametrize("body, expected", [
+    ('Call the Skill tool twice, for "grilling" and "domain-modeling".\n', ["grilling", "domain-modeling"]),
+    ('Use the Skill tool with "grilling".\n', ["grilling"]),
+    ("Then invoke the `handoff` skill, and use the `grilling` skill.\n", ["handoff", "grilling"]),
+    ('Run Skill("grilling") first.\n', ["grilling"]),
+])
+def test_documented_invocation_forms_are_inferred(root, body, expected):
+    make_skill(root, "forms", manifest("forms", body=body))
+    assert [entry["name"] for entry in inspect([root], "forms")["companions"]] == expected
+
+
+def test_mcp_and_agent_identifiers_are_complete_or_rejected(root):
+    """Finding 4: hyphenated MCP names were cut short and partial agent paths accepted."""
+    extra = 'allowed-tools: "mcp__my-server__do_thing, mcp__under_score__x, Read(x), Bad/Tool, Read;rm"\n'
+    body = ('Dispatch with subagent_type: "plugin:worker". Not subagent_type: "foo/bar".\n'
+            "Nor subagent_type: unquoted-name.\n")
+    openai = "dependencies:\n  tools:\n    - {type: mcp, value: my-server-2}\n    - {type: mcp, value: 'a/b'}\n"
+    make_skill(root, "ids", manifest("ids", extra=extra, body=body), {"agents/openai.yaml": openai})
+    assert requirements(inspect([root], "ids")) == {
+        ("mcp", "my-server", "declared", "SKILL.md"), ("mcp", "under_score", "declared", "SKILL.md"),
+        ("host_tool", "Read", "declared", "SKILL.md"),
+        ("agent", "plugin:worker", "inferred", "SKILL.md"),
+        ("mcp", "my-server-2", "declared", "agents/openai.yaml"),
+    }
+
+
+def test_full_mcp_result_fits_64_kib(root):
+    """Finding 5: only the compact structured copy was bounded; the full result reached 138 KB."""
+    from skillbridge.inspection import MAX_RESULT_BYTES, inspection_result
+    from skillbridge.inspection import inspect_skill_metadata
+
+    files = {f"references/{'é' * 90}{index:03d}.md": "x" for index in range(128)}
+    make_skill(root, "wide", manifest("wide"), files)
+    result = inspection_result(inspect_skill_metadata((root,), "wide"))
+    size = len(result.model_dump_json(by_alias=True, exclude_none=True).encode())
+    structured = result.structuredContent
+    assert size <= MAX_RESULT_BYTES, size
+    assert 0 < len(structured["files"]) < 128 and structured["truncated"] is True
+    assert structured["warnings"] == ["Result exceeds 64 KiB; files were omitted"]
+    assert json.loads(result.content[0].text) == structured
+    names = [entry["path"] for entry in structured["files"]]
+    assert names == sorted(files)[:len(names)]
+
+    make_skill(root, "narrow", manifest("narrow"), dict(list(files.items())[:20]))
+    control = inspection_result(inspect_skill_metadata((root,), "narrow"))
+    assert len(control.structuredContent["files"]) == 20 and not control.structuredContent["truncated"]

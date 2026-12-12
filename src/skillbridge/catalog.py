@@ -50,10 +50,10 @@ def split_frontmatter(text: str) -> tuple[str, str]:
     return "".join(header), lines.read()
 
 
-def compose_frontmatter(header: str) -> MappingNode:
+def compose_frontmatter(header: str, loader: type[yaml.SafeLoader] = yaml.SafeLoader) -> MappingNode:
     """Compose the header as YAML nodes; no value is constructed and aliases are not expanded."""
     try:
-        document = yaml.compose(header, Loader=yaml.SafeLoader)
+        document = yaml.compose(header, Loader=loader)
     except (yaml.YAMLError, RecursionError):
         raise SkillError("Malformed frontmatter") from None
     if document is None:
