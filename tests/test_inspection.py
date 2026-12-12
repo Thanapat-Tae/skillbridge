@@ -15,8 +15,7 @@ from skillbridge.library import SkillError
 from test_catalog_authorization import LINK_KINDS, link_directory, require_link, session_call
 
 
-# Removed as each capability lands (commits 2 and 3); strict, so an early pass fails loudly.
-INVENTORY = pytest.mark.xfail(strict=True, reason="supporting-file inventory not implemented yet")
+# Removed once dependency inspection lands; strict, so an early pass fails loudly.
 DEPENDENCIES = pytest.mark.xfail(strict=True, reason="dependency inspection not implemented yet")
 
 SECRET = "Private fixture"
@@ -56,6 +55,17 @@ def requirements(result):
             for entry in result["requirements"]}
 
 
+def test_oversized_result_drops_trailing_files_to_fit_64_kib():
+    from skillbridge.inspection import SkillFile, SkillInspection, fit_result
+
+    files = [SkillFile(f"references/{'é' * 600}{index:03d}.md", "reference", 1, True) for index in range(128)]
+    result = fit_result(SkillInspection("big", "automatic", files, [], [], False, []))
+    encoded = json.dumps(asdict(result), ensure_ascii=False, separators=(",", ":")).encode()
+    assert len(encoded) <= 64 * 1024
+    assert 0 < len(result.files) < 128 and result.files == files[:len(result.files)]
+    assert result.truncated and result.warnings == ["Result exceeds 64 KiB; files were omitted"]
+
+
 @pytest.fixture
 def root(tmp_path):
     return tmp_path.resolve() / "skills"
@@ -63,7 +73,6 @@ def root(tmp_path):
 
 # Supporting-file inventory -------------------------------------------------------------
 
-@INVENTORY
 def test_f01_instruction_only_skill_has_an_empty_inventory(root):
     make_skill(root, "plain", manifest("plain"))
     assert inspect([root], "plain") == {
@@ -72,7 +81,6 @@ def test_f01_instruction_only_skill_has_an_empty_inventory(root):
     }
 
 
-@INVENTORY
 def test_f02_supporting_files_are_classified_sorted_and_exclude_the_manifest(root):
     make_skill(root, "kinds", manifest("kinds"), {
         "scripts/run.py": "print(1)\n", "scripts/lib/util.py": "x = 1\n",
@@ -91,7 +99,6 @@ def test_f02_supporting_files_are_classified_sorted_and_exclude_the_manifest(roo
     ]
 
 
-@INVENTORY
 def test_f03_binary_asset_is_listed_as_metadata_only(root):
     make_skill(root, "binary", manifest("binary"), {"assets/blob.bin": b"\x00\xff\xfe" * 10})
     result = inspect([root], "binary")
@@ -100,7 +107,6 @@ def test_f03_binary_asset_is_listed_as_metadata_only(root):
     ]
 
 
-@INVENTORY
 def test_f04_oversized_script_is_listed_beyond_the_read_limit(root):
     limit = 256 * 1024
     make_skill(root, "big", manifest("big"), {
@@ -113,7 +119,6 @@ def test_f04_oversized_script_is_listed_beyond_the_read_limit(root):
     ]
 
 
-@INVENTORY
 def test_f05_nested_directories_are_bounded_by_depth(root):
     make_skill(root, "deep", manifest("deep"), {
         "a/b/c/at-depth-four.txt": "ok", "a/b/c/d/too-deep.txt": "hidden by depth",
@@ -124,7 +129,6 @@ def test_f05_nested_directories_are_bounded_by_depth(root):
     assert result["warnings"] == ["Some directories exceed the depth limit of 4"]
 
 
-@INVENTORY
 def test_f06_duplicate_names_follow_root_precedence(tmp_path):
     first, second = tmp_path.resolve() / "first", tmp_path.resolve() / "second"
     make_skill(first, "shared", manifest("shared"), {"references/first.md": "1"})
@@ -132,7 +136,6 @@ def test_f06_duplicate_names_follow_root_precedence(tmp_path):
     assert paths(inspect([first, second], "shared")) == ["references/first.md"]
 
 
-@INVENTORY
 def test_f07_missing_and_invalid_names_raise_existing_errors(root):
     make_skill(root, "no-manifest", None, {"references/a.md": "a"})
     for name, message in [("missing", "Skill not found"), ("Upper", "Invalid skill name"),
@@ -141,7 +144,6 @@ def test_f07_missing_and_invalid_names_raise_existing_errors(root):
             inspect([root], name)
 
 
-@INVENTORY
 def test_f08_invalid_skill_metadata_gives_unknown_invocation_with_a_warning(root):
     make_skill(root, "broken", "---\nname: broken\ndescription: [x\n---\nBody\n", {"scripts/a.sh": "x"})
     result = inspect([root], "broken")
@@ -150,7 +152,6 @@ def test_f08_invalid_skill_metadata_gives_unknown_invocation_with_a_warning(root
     assert paths(result) == ["scripts/a.sh"]
 
 
-@INVENTORY
 def test_f09_excessive_file_count_is_truncated_at_128(root):
     make_skill(root, "many", manifest("many"),
                {f"references/r{index:03d}.md": "r" for index in range(200)})
@@ -160,7 +161,6 @@ def test_f09_excessive_file_count_is_truncated_at_128(root):
     assert result["warnings"] == ["Inventory stopped at the 128-file limit"]
 
 
-@INVENTORY
 def test_f09_examined_entry_budget_truncates_even_without_eligible_files(root):
     make_skill(root, "noisy", manifest("noisy"),
                {f"cache/.hidden-{index:03d}": "h" for index in range(600)})
@@ -170,7 +170,6 @@ def test_f09_examined_entry_budget_truncates_even_without_eligible_files(root):
     assert result["warnings"] == ["Inventory stopped after examining 512 entries"]
 
 
-@INVENTORY
 def test_f10_repeated_inspection_is_deterministic(root):
     make_skill(root, "stable", manifest("stable"),
                {f"{folder}/f{index}.txt": "x" for folder in ("b", "a", "c") for index in (3, 1, 2)})
@@ -179,7 +178,6 @@ def test_f10_repeated_inspection_is_deterministic(root):
     assert paths(first) == sorted(paths(first))
 
 
-@INVENTORY
 def test_hidden_entries_are_omitted_without_trace(root):
     make_skill(root, "hidden", manifest("hidden"), {
         ".env": "TOKEN=HIDDEN-CANARY", ".git/config": "HIDDEN-CANARY",
@@ -193,7 +191,6 @@ def test_hidden_entries_are_omitted_without_trace(root):
     assert "HIDDEN" not in flattened and ".env" not in flattened and ".git" not in flattened
 
 
-@INVENTORY
 @pytest.mark.skipif(os.name == "nt", reason="these names cannot exist on Windows volumes")
 def test_names_read_reference_could_not_address_are_omitted(root):
     make_skill(root, "odd", manifest("odd"), {
@@ -202,7 +199,6 @@ def test_names_read_reference_could_not_address_are_omitted(root):
     assert paths(inspect([root], "odd")) == ["refs/ok.md"]
 
 
-@INVENTORY
 def test_manual_only_skill_reports_explicit_only_invocation(root):
     make_skill(root, "manual", manifest("manual", extra="disable-model-invocation: true\n"))
     assert inspect([root], "manual")["invocation"] == "explicit_only"
@@ -270,9 +266,10 @@ def test_d06_duplicate_references_are_deduplicated_preferring_declared(companion
 def test_d11_unrelated_quoted_words_links_and_commands_are_not_companions(companion_library):
     root = companion_library
     body = ('The word "grilling" is quoted here. See [grilling](../grilling/SKILL.md).\n'
-            "Type /grilling to start. `grilling` is also a name. Skills like 'handoff' exist.\n")
+            "Type /grilling to start. `grilling` is also a name. Skills like 'handoff' exist.\n"
+            "Only this is an invocation: use the `handoff` skill.\n")
     make_skill(root, "unrelated", manifest("unrelated", body=body))
-    assert inspect([root], "unrelated")["companions"] == []
+    assert companions(inspect([root], "unrelated")) == {"handoff": ("explicit_only", "inferred")}
 
 
 @DEPENDENCIES
@@ -407,18 +404,23 @@ def test_malformed_optional_metadata_gives_a_bounded_warning(root):
     assert result["requirements"] == [] and result["invocation"] == "automatic"
 
 
-@DEPENDENCIES
-@pytest.mark.parametrize("header", [
-    "a: &a [*a, *a]\nb: &b [*a, *a, *a]\nc: &c [*b, *b, *b]\nd: [*c, *c, *c, *c]\n",
-    "deep: " + "[" * 5000 + "]" * 5000 + "\n",
-    "description2: " + "x" * 200_000 + "\n",
+@pytest.mark.parametrize("header, parsed", [
+    pytest.param("a: &a [1, 2]\nb: &b [*a, *a, *a]\nc: &c [*b, *b, *b]\nd: [*c, *c, *c, *c]\n",
+                 True, id="aliases", marks=DEPENDENCIES),
+    pytest.param("cycle: &c [*c]\n", True, id="cycle", marks=DEPENDENCIES),
+    pytest.param("deep: " + "[" * 5000 + "]" * 5000 + "\n", False, id="nesting"),
+    pytest.param("description2: " + "x" * 200_000 + "\n", True, id="oversized", marks=DEPENDENCIES),
 ])
-def test_hostile_yaml_is_bounded(root, header):
+def test_hostile_yaml_is_bounded(root, header, parsed):
     text = f"---\nname: hostile\ndescription: Legit\n{header}metadata:\n  openclaw:\n    requires:\n      bins: [node]\n---\n"
     make_skill(root, "hostile", text)
     result = inspect([root], "hostile")
     assert len(json.dumps(result)) < 64 * 1024
     assert "xxxxxxxxxx" not in json.dumps(result)
+    # Unrelated hostile keys never block recognized metadata; unparseable YAML yields none.
+    expected = {("runtime", "node", "declared", "SKILL.md")} if parsed else set()
+    assert requirements(result) == expected
+    assert result["invocation"] == ("automatic" if parsed else "unknown")
 
 
 @DEPENDENCIES
@@ -428,8 +430,10 @@ def test_inspection_never_executes_scripts(root, tmp_path):
     body = "```bash\npython3 scripts/run.py\nbash scripts/run.sh\n```\n"
     make_skill(root, "runner", manifest("runner", body=body),
                {"scripts/run.py": script, "scripts/run.sh": f"echo ran > '{marker}'\n"})
-    inspect([root], "runner")
-    session_call([root], ("inspect_skill", {"name": "runner"}))
+    direct = inspect([root], "runner")
+    [served] = session_call([root], ("inspect_skill", {"name": "runner"}))
+    assert not served["isError"], served
+    assert ("runtime", "python3", "inferred", "SKILL.md") in requirements(direct)
     assert not marker.exists()
 
 
