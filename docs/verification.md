@@ -109,6 +109,50 @@ Linux CI, a repeat independent review and live ChatGPT checks of
   | Maximum (beyond every budget, truncated) | 43.5 ms | 51.4 ms | 128 | 11.8 KiB |
   | Adversarial (links and hidden entries omitted) | 4.7 ms | 5.8 ms | 1 | 232 B |
 
+### Second review remediation
+
+A second independent review of `e071cbc` confirmed both original security
+blockers fixed, and asked for six corrections. Each was reproduced before it was
+fixed and has regression tests with positive controls.
+
+- **Uncertain invocation policies** were read as permissive: an
+  `allow_implicit_invocation: false` reached through an alias, a merge key or a
+  duplicate key, or written as `'false'`, `no` or `~`, reported `automatic`.
+  They now report `explicit_only` with a fixed warning, as does an unreadable
+  `agents/openai.yaml`. A top-level frontmatter merge key that carried
+  `disable-model-invocation: true` was listed by `list_skills`; it is now a
+  per-skill error there and in inspection.
+- **Companion inference was quadratic.** Each match searched back to the start
+  of its sentence, so 4,000 mentions on one 121 KiB line took 28 s. Inference
+  now reads each line once and accepts only a line that is entirely one
+  invocation instruction, so negations and conditions need no interpretation.
+  The same input takes 4.4 ms, and every hostile shape tested grows linearly.
+  Inference stops after 64 matches and says so; the `subagent_type` scan, which
+  previously stopped silently, reports the same warning.
+- **Argument errors were unbounded.** 5,000 unexpected arguments produced a
+  903 KB error, and one 200 KB argument name a 200 KB error. `inspect_skill`
+  now refuses unexpected arguments with one fixed error of about 220 bytes.
+  The legacy tools still ignore unknown arguments, and their errors were and
+  remain bounded.
+- **Lone surrogate escapes** (`"\uD800"`) made the whole `list_skills` response
+  unserializable. They are now a per-skill `Malformed frontmatter` error, while
+  literal and `\U0001F600`-escaped Unicode is listed unchanged.
+- **The intermittent junction race failure** was in the test's swapper thread,
+  not the server. Removing a junction the server holds open only marks it
+  delete-pending, and renaming the parked directory onto that name then fails
+  with `ERROR_ALREADY_EXISTS`, which the retry helper did not treat as
+  transient. Every server response in the failing run passed its checks. The
+  helper now retries that error on Windows, and any swapper failure is reported
+  with its full traceback and flip count. Before the fix, 1 of 44 repeated
+  runs of the 25 junction tests failed; after it, 20 of 20 runs passed.
+- **Evidence:** 159 tests passed with the same two POSIX-only skips and the
+  three installing cases deselected. The 21 reproduced cases fail on `e071cbc`
+  and pass now; the controls pass on both. Legacy parity with v0.2.2 is
+  unchanged at 596 identical responses. An interleaved in-process `list_skills`
+  timing at 1,000 skills measured a ratio of 1.009 against `e071cbc`, within
+  noise, so the full A/B benchmark was not repeated. Inspection latency was
+  unchanged (typical p50 13.4 ms, complex 52.2 ms).
+
 ## Known limitations
 
 | Area | Status |

@@ -114,19 +114,30 @@ advisory.
   code, for a fixed set of well-known runtimes and CLIs, and from quoted
   `subagent_type` values. They are hints, not evidence that a tool is installed
   or authorized.
-- **Inferred companions** come only from three instruction forms:
-  `Call the Skill tool for "name"` (or `use`, `with`), `Skill("name")`, and
-  ``Use the `name` skill`` (or `invoke`, `load`, `run`, `call`). A match is
-  dropped in a sentence that negates it or does not issue it as an instruction.
-  Unusual phrasing is not detected.
+- **Inferred companions** come only from a line that consists entirely of one
+  invocation of one skill, optionally as a list item and with a final period:
+  ``Use the `name` skill`` (or `invoke`, `load`, `run`, `call`),
+  `Call the Skill tool for "name"` (or `use`, `invoke`; `with`), or
+  `Skill("name")`. Anything else on the line, such as a negation, a condition or
+  a second name, means no inference: a missed companion is preferred to an
+  invented one. Lines are read once, lines over 160 characters are skipped, and
+  inference stops after 64 matches with a fixed warning.
 - **Companion skills** are resolved one level deep, with the same invocation
   decision as direct inspection. Only their status is returned: `available`,
   `explicit_only`, `missing`, `invalid` or `unknown` (for a location that is
   unsafe or unreadable). Nothing from a companion's frontmatter or body is
-  returned. When `agents/openai.yaml` disagrees with the frontmatter about
-  implicit invocation, the result is `explicit_only`.
+  returned.
+- **Invocation policy** never weakens an explicit-only restriction. The result
+  is `explicit_only` when `agents/openai.yaml` disagrees with the frontmatter,
+  and also when a policy cannot be read with certainty: a value reached through
+  a YAML alias or merge key, a duplicate key, a value that is not plainly `true`
+  or `false`, or an `agents/openai.yaml` that cannot be read. Frontmatter with a
+  top-level merge key is rejected as `Frontmatter merge keys are not supported`,
+  in `list_skills` too, because a merge key could carry
+  `disable-model-invocation` where the server does not look.
 - **Arguments.** The input schema advertises the skill-name pattern and refuses
-  any other argument.
+  any other argument with a single fixed error, so an argument error stays small
+  however many or how large the arguments are.
 
 Inspection never runs, installs or probes anything, and it never treats skill
 content as permission to do so. Execution, where available, belongs to separate
