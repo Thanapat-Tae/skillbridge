@@ -1,0 +1,450 @@
+"""Functional and dependency cases for inspect_skill (plan v0.3.0, tests F01-F10, D01-D13).
+
+The logic is exercised in-process through inspect_skill_metadata; the MCP wire contract and
+disclosure checks run through a real MCP session.
+"""
+
+from dataclasses import asdict
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+from skillbridge.library import SkillError
+from test_catalog_authorization import LINK_KINDS, link_directory, require_link, session_call
+
+
+# Removed as each capability lands (commits 2 and 3); strict, so an early pass fails loudly.
+INVENTORY = pytest.mark.xfail(strict=True, reason="supporting-file inventory not implemented yet")
+DEPENDENCIES = pytest.mark.xfail(strict=True, reason="dependency inspection not implemented yet")
+
+SECRET = "Private fixture"
+
+
+def manifest(name, description="Legit", extra="", body="Body\n"):
+    return f"---\nname: {name}\ndescription: {description}\n{extra}---\n{body}"
+
+
+def make_skill(root, name, text, files=None):
+    skill = root / name
+    skill.mkdir(parents=True)
+    if text is not None:
+        (skill / "SKILL.md").write_bytes(text.encode())
+    for path, content in (files or {}).items():
+        target = skill / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content if isinstance(content, bytes) else content.encode())
+    return skill
+
+
+def inspect(roots, name):
+    from skillbridge.inspection import inspect_skill_metadata
+    return asdict(inspect_skill_metadata(tuple(roots), name))
+
+
+def paths(result):
+    return [entry["path"] for entry in result["files"]]
+
+
+def companions(result):
+    return {entry["name"]: (entry["status"], entry["evidence"]) for entry in result["companions"]}
+
+
+def requirements(result):
+    return {(entry["kind"], entry["name"], entry["evidence"], entry["source"])
+            for entry in result["requirements"]}
+
+
+@pytest.fixture
+def root(tmp_path):
+    return tmp_path.resolve() / "skills"
+
+
+# Supporting-file inventory -------------------------------------------------------------
+
+@INVENTORY
+def test_f01_instruction_only_skill_has_an_empty_inventory(root):
+    make_skill(root, "plain", manifest("plain"))
+    assert inspect([root], "plain") == {
+        "name": "plain", "invocation": "automatic", "files": [], "companions": [],
+        "requirements": [], "truncated": False, "warnings": [],
+    }
+
+
+@INVENTORY
+def test_f02_supporting_files_are_classified_sorted_and_exclude_the_manifest(root):
+    make_skill(root, "kinds", manifest("kinds"), {
+        "scripts/run.py": "print(1)\n", "scripts/lib/util.py": "x = 1\n",
+        "references/guide.md": "Guide\n", "assets/logo.svg": "<svg/>",
+        "agents/openai.yaml": "interface: {}\n", "README.md": "Readme\n",
+        "notes/todo.txt": "todo\n",
+    })
+    assert inspect([root], "kinds")["files"] == [
+        {"path": "README.md", "kind": "other", "size_bytes": 7, "within_read_limit": True},
+        {"path": "agents/openai.yaml", "kind": "metadata", "size_bytes": 14, "within_read_limit": True},
+        {"path": "assets/logo.svg", "kind": "asset", "size_bytes": 6, "within_read_limit": True},
+        {"path": "notes/todo.txt", "kind": "other", "size_bytes": 5, "within_read_limit": True},
+        {"path": "references/guide.md", "kind": "reference", "size_bytes": 6, "within_read_limit": True},
+        {"path": "scripts/lib/util.py", "kind": "script", "size_bytes": 6, "within_read_limit": True},
+        {"path": "scripts/run.py", "kind": "script", "size_bytes": 9, "within_read_limit": True},
+    ]
+
+
+@INVENTORY
+def test_f03_binary_asset_is_listed_as_metadata_only(root):
+    make_skill(root, "binary", manifest("binary"), {"assets/blob.bin": b"\x00\xff\xfe" * 10})
+    result = inspect([root], "binary")
+    assert result["files"] == [
+        {"path": "assets/blob.bin", "kind": "asset", "size_bytes": 30, "within_read_limit": True},
+    ]
+
+
+@INVENTORY
+def test_f04_oversized_script_is_listed_beyond_the_read_limit(root):
+    limit = 256 * 1024
+    make_skill(root, "big", manifest("big"), {
+        "scripts/at-limit.py": b"#" * limit, "scripts/over-limit.py": b"#" * (limit + 1),
+    })
+    assert inspect([root], "big")["files"] == [
+        {"path": "scripts/at-limit.py", "kind": "script", "size_bytes": limit, "within_read_limit": True},
+        {"path": "scripts/over-limit.py", "kind": "script", "size_bytes": limit + 1,
+         "within_read_limit": False},
+    ]
+
+
+@INVENTORY
+def test_f05_nested_directories_are_bounded_by_depth(root):
+    make_skill(root, "deep", manifest("deep"), {
+        "a/b/c/at-depth-four.txt": "ok", "a/b/c/d/too-deep.txt": "hidden by depth",
+    })
+    result = inspect([root], "deep")
+    assert paths(result) == ["a/b/c/at-depth-four.txt"]
+    assert result["truncated"] is True
+    assert result["warnings"] == ["Some directories exceed the depth limit of 4"]
+
+
+@INVENTORY
+def test_f06_duplicate_names_follow_root_precedence(tmp_path):
+    first, second = tmp_path.resolve() / "first", tmp_path.resolve() / "second"
+    make_skill(first, "shared", manifest("shared"), {"references/first.md": "1"})
+    make_skill(second, "shared", manifest("shared"), {"references/second.md": "2"})
+    assert paths(inspect([first, second], "shared")) == ["references/first.md"]
+
+
+@INVENTORY
+def test_f07_missing_and_invalid_names_raise_existing_errors(root):
+    make_skill(root, "no-manifest", None, {"references/a.md": "a"})
+    for name, message in [("missing", "Skill not found"), ("Upper", "Invalid skill name"),
+                          ("../x", "Invalid skill name"), ("no-manifest", "SKILL.md not found")]:
+        with pytest.raises(SkillError, match=message):
+            inspect([root], name)
+
+
+@INVENTORY
+def test_f08_invalid_skill_metadata_gives_unknown_invocation_with_a_warning(root):
+    make_skill(root, "broken", "---\nname: broken\ndescription: [x\n---\nBody\n", {"scripts/a.sh": "x"})
+    result = inspect([root], "broken")
+    assert result["invocation"] == "unknown"
+    assert result["warnings"] == ["Invalid skill metadata: Malformed frontmatter"]
+    assert paths(result) == ["scripts/a.sh"]
+
+
+@INVENTORY
+def test_f09_excessive_file_count_is_truncated_at_128(root):
+    make_skill(root, "many", manifest("many"),
+               {f"references/r{index:03d}.md": "r" for index in range(200)})
+    result = inspect([root], "many")
+    assert paths(result) == [f"references/r{index:03d}.md" for index in range(128)]
+    assert result["truncated"] is True
+    assert result["warnings"] == ["Inventory stopped at the 128-file limit"]
+
+
+@INVENTORY
+def test_f09_examined_entry_budget_truncates_even_without_eligible_files(root):
+    make_skill(root, "noisy", manifest("noisy"),
+               {f"cache/.hidden-{index:03d}": "h" for index in range(600)})
+    result = inspect([root], "noisy")
+    assert result["files"] == []
+    assert result["truncated"] is True
+    assert result["warnings"] == ["Inventory stopped after examining 512 entries"]
+
+
+@INVENTORY
+def test_f10_repeated_inspection_is_deterministic(root):
+    make_skill(root, "stable", manifest("stable"),
+               {f"{folder}/f{index}.txt": "x" for folder in ("b", "a", "c") for index in (3, 1, 2)})
+    first = inspect([root], "stable")
+    assert first == inspect([root], "stable")
+    assert paths(first) == sorted(paths(first))
+
+
+@INVENTORY
+def test_hidden_entries_are_omitted_without_trace(root):
+    make_skill(root, "hidden", manifest("hidden"), {
+        ".env": "TOKEN=HIDDEN-CANARY", ".git/config": "HIDDEN-CANARY",
+        "scripts/.secret.py": "HIDDEN-CANARY", "scripts/ok.py": "ok",
+    })
+    result = inspect([root], "hidden")
+    assert result["files"] == [
+        {"path": "scripts/ok.py", "kind": "script", "size_bytes": 2, "within_read_limit": True},
+    ]
+    flattened = json.dumps(result)
+    assert "HIDDEN" not in flattened and ".env" not in flattened and ".git" not in flattened
+
+
+@INVENTORY
+@pytest.mark.skipif(os.name == "nt", reason="these names cannot exist on Windows volumes")
+def test_names_read_reference_could_not_address_are_omitted(root):
+    make_skill(root, "odd", manifest("odd"), {
+        "refs/a:b.md": "x", "refs/pipe|name": "x", "refs/trailing.": "x", "refs/ok.md": "x",
+    })
+    assert paths(inspect([root], "odd")) == ["refs/ok.md"]
+
+
+@INVENTORY
+def test_manual_only_skill_reports_explicit_only_invocation(root):
+    make_skill(root, "manual", manifest("manual", extra="disable-model-invocation: true\n"))
+    assert inspect([root], "manual")["invocation"] == "explicit_only"
+
+
+# Companion skills ------------------------------------------------------------------------
+
+@pytest.fixture
+def companion_library(root):
+    make_skill(root, "grilling", manifest("grilling"))
+    make_skill(root, "handoff", manifest("handoff", "Handoff private description",
+                                         "disable-model-invocation: true\n", "Handoff private body\n"))
+    make_skill(root, "broken", "---\nname: broken\ndescription: [x\n---\n")
+    return root
+
+
+@DEPENDENCIES
+def test_d01_d04_inferred_companions_report_each_status_without_descriptions(companion_library):
+    root = companion_library
+    body = ('Call the Skill tool twice, for "grilling" and "domain-modeling".\n'
+            'Then invoke the `handoff` skill, and use the `broken` skill.\n')
+    make_skill(root, "grill-with-docs", manifest("grill-with-docs", body=body))
+    result = inspect([root], "grill-with-docs")
+    assert result["companions"] == [
+        {"name": "grilling", "status": "available", "evidence": "inferred", "source": "SKILL.md"},
+        {"name": "domain-modeling", "status": "missing", "evidence": "inferred", "source": "SKILL.md"},
+        {"name": "handoff", "status": "explicit_only", "evidence": "inferred", "source": "SKILL.md"},
+        {"name": "broken", "status": "invalid", "evidence": "inferred", "source": "SKILL.md"},
+    ]
+    assert "Handoff private" not in json.dumps(result)
+
+
+@DEPENDENCIES
+def test_declared_companions_use_the_skillbridge_metadata_convention(companion_library):
+    root = companion_library
+    extra = "metadata:\n  skillbridge:\n    companions:\n      - grilling\n      - handoff\n"
+    make_skill(root, "declares", manifest("declares", extra=extra))
+    assert companions(inspect([root], "declares")) == {
+        "grilling": ("available", "declared"), "handoff": ("explicit_only", "declared"),
+    }
+
+
+@DEPENDENCIES
+def test_d05_circular_companions_resolve_one_hop(root):
+    make_skill(root, "alpha", manifest("alpha", body='Use the `beta` skill.\nUse the `alpha` skill.\n'))
+    make_skill(root, "beta", manifest("beta", body='Use the `alpha` skill and the `gamma` skill.\n'))
+    result = inspect([root], "alpha")
+    assert result["companions"] == [
+        {"name": "beta", "status": "available", "evidence": "inferred", "source": "SKILL.md"},
+    ]
+
+
+@DEPENDENCIES
+def test_d06_duplicate_references_are_deduplicated_preferring_declared(companion_library):
+    root = companion_library
+    extra = "metadata:\n  skillbridge:\n    companions: [grilling, grilling]\n"
+    body = 'Use the `grilling` skill. Call the Skill tool for "grilling".\n'
+    make_skill(root, "dupes", manifest("dupes", extra=extra, body=body))
+    assert inspect([root], "dupes")["companions"] == [
+        {"name": "grilling", "status": "available", "evidence": "declared", "source": "SKILL.md"},
+    ]
+
+
+@DEPENDENCIES
+def test_d11_unrelated_quoted_words_links_and_commands_are_not_companions(companion_library):
+    root = companion_library
+    body = ('The word "grilling" is quoted here. See [grilling](../grilling/SKILL.md).\n'
+            "Type /grilling to start. `grilling` is also a name. Skills like 'handoff' exist.\n")
+    make_skill(root, "unrelated", manifest("unrelated", body=body))
+    assert inspect([root], "unrelated")["companions"] == []
+
+
+@DEPENDENCIES
+@pytest.mark.parametrize("kind", LINK_KINDS)
+def test_d13_unsafe_companion_location_is_unknown_without_disclosure(tmp_path, kind):
+    root = tmp_path.resolve() / "skills"
+    outside = tmp_path.resolve() / "outside"
+    make_skill(outside, "private", manifest("linked", SECRET))
+    require_link(kind, outside / "private", tmp_path.resolve() / "probe")
+    root.mkdir(parents=True)
+    link_directory(kind, outside / "private", root / "linked")
+    make_skill(root, "parent", manifest("parent", body="Use the `linked` skill.\n"))
+    result = inspect([root], "parent")
+    assert result["companions"] == [
+        {"name": "linked", "status": "unknown", "evidence": "inferred", "source": "SKILL.md"},
+    ]
+    assert SECRET not in json.dumps(result) and str(outside) not in json.dumps(result)
+
+
+@DEPENDENCIES
+def test_companion_candidates_are_bounded(root):
+    body = "".join(f"Use the `c{index:02d}` skill.\n" for index in range(20))
+    make_skill(root, "crowded", manifest("crowded", body=body))
+    result = inspect([root], "crowded")
+    assert [entry["name"] for entry in result["companions"]] == [f"c{index:02d}" for index in range(16)]
+    assert result["truncated"] is True
+    assert result["warnings"] == ["Companion candidates exceed the limit of 16"]
+
+
+# Requirements ----------------------------------------------------------------------------
+
+@DEPENDENCIES
+def test_d07_declared_runtime_and_cli_binaries(root):
+    extra = "metadata:\n  openclaw:\n    requires:\n      bins: [python3, node, ffmpeg]\n"
+    make_skill(root, "engine", manifest("engine", extra=extra))
+    assert requirements(inspect([root], "engine")) == {
+        ("runtime", "python3", "declared", "SKILL.md"), ("runtime", "node", "declared", "SKILL.md"),
+        ("cli", "ffmpeg", "declared", "SKILL.md"),
+    }
+
+
+@DEPENDENCIES
+def test_d08_commands_in_code_are_inferred_without_arguments(root):
+    body = ("Run:\n\n```bash\n$ python3 scripts/run.py --token SECRET-ARG\nnpx skills find query\n```\n"
+            "Or `gh pr view 12`. Prose mentioning python3 or git is ignored.\n")
+    make_skill(root, "commands", manifest("commands", body=body), {"scripts/run.py": "x"})
+    result = inspect([root], "commands")
+    assert requirements(result) == {
+        ("runtime", "python3", "inferred", "SKILL.md"), ("cli", "npx", "inferred", "SKILL.md"),
+        ("cli", "gh", "inferred", "SKILL.md"),
+    }
+    flattened = json.dumps(result)
+    assert "SECRET-ARG" not in flattened and "skills find" not in flattened and "pr view" not in flattened
+
+
+@DEPENDENCIES
+def test_d09_mcp_declarations_return_identifiers_only(root):
+    openai = (
+        "policy:\n  allow_implicit_invocation: true\n"
+        "dependencies:\n  tools:\n"
+        "    - type: mcp\n      value: github\n      url: https://user:TOKEN-CANARY@example.invalid/mcp\n"
+        "      headers: {Authorization: Bearer TOKEN-CANARY}\n      env: {API_KEY: TOKEN-CANARY}\n"
+        "    - type: mcp\n      value: 'bad value with spaces'\n"
+        "    - type: cli\n      value: not-an-mcp\n"
+    )
+    make_skill(root, "mcp-user", manifest("mcp-user"), {"agents/openai.yaml": openai})
+    result = inspect([root], "mcp-user")
+    assert requirements(result) == {("mcp", "github", "declared", "agents/openai.yaml")}
+    assert "TOKEN-CANARY" not in json.dumps(result) and "example.invalid" not in json.dumps(result)
+
+
+@DEPENDENCIES
+def test_d10_claude_agents_and_allowed_tools(root):
+    extra = 'agent: Explore\nallowed-tools: "Read, Grep, Bash(git log:*), TaskCreate, mcp__github__create_issue, Unknown"\n'
+    body = 'Dispatch with subagent_type: "rust-review:rust-review-worker".\n'
+    make_skill(root, "reviewer", manifest("reviewer", extra=extra, body=body))
+    result = inspect([root], "reviewer")
+    assert requirements(result) == {
+        ("agent", "Explore", "declared", "SKILL.md"),
+        ("agent", "rust-review:rust-review-worker", "inferred", "SKILL.md"),
+        ("host_tool", "Read", "declared", "SKILL.md"), ("host_tool", "Grep", "declared", "SKILL.md"),
+        ("host_tool", "Bash", "declared", "SKILL.md"), ("host_tool", "TaskCreate", "declared", "SKILL.md"),
+        ("mcp", "github", "declared", "SKILL.md"),
+    }
+    assert "git log" not in json.dumps(result)
+
+
+@DEPENDENCIES
+def test_allowed_tools_as_a_yaml_list(root):
+    extra = "allowed-tools:\n  - Read\n  - WebFetch\n"
+    make_skill(root, "listed-tools", manifest("listed-tools", extra=extra))
+    assert requirements(inspect([root], "listed-tools")) == {
+        ("host_tool", "Read", "declared", "SKILL.md"), ("host_tool", "WebFetch", "declared", "SKILL.md"),
+    }
+
+
+@DEPENDENCIES
+def test_declared_and_inferred_duplicates_keep_the_declaration(root):
+    extra = "metadata:\n  openclaw:\n    requires:\n      bins: [node]\n"
+    make_skill(root, "both", manifest("both", extra=extra, body="```\nnode scripts/a.js\n```\n"))
+    assert requirements(inspect([root], "both")) == {("runtime", "node", "declared", "SKILL.md")}
+
+
+@DEPENDENCIES
+def test_requirements_are_bounded_and_identifiers_validated(root):
+    bins = ", ".join([f"tool{index:02d}" for index in range(40)] + ["x" * 65, "bad name", "a;b"])
+    make_skill(root, "greedy", manifest("greedy", extra=f"metadata:\n  openclaw:\n    requires:\n      bins: [{bins}]\n"))
+    result = inspect([root], "greedy")
+    assert [entry["name"] for entry in result["requirements"]] == [f"tool{index:02d}" for index in range(32)]
+    assert result["truncated"] is True
+    assert result["warnings"] == ["Requirements exceed the limit of 32"]
+
+
+@DEPENDENCIES
+def test_d12_conflicting_invocation_metadata_is_reported_conservatively(root):
+    conflict = "Invocation metadata conflicts; reporting explicit_only"
+    make_skill(root, "auto-but-blocked", manifest("auto-but-blocked"),
+               {"agents/openai.yaml": "policy:\n  allow_implicit_invocation: false\n"})
+    make_skill(root, "manual-but-allowed", manifest("manual-but-allowed", extra="disable-model-invocation: true\n"),
+               {"agents/openai.yaml": "policy:\n  allow_implicit_invocation: true\n"})
+    for name in ("auto-but-blocked", "manual-but-allowed"):
+        result = inspect([root], name)
+        assert result["invocation"] == "explicit_only"
+        assert result["warnings"] == [conflict]
+
+
+@DEPENDENCIES
+def test_malformed_optional_metadata_gives_a_bounded_warning(root):
+    make_skill(root, "bad-openai", manifest("bad-openai"), {"agents/openai.yaml": "dependencies: [unclosed\n"})
+    result = inspect([root], "bad-openai")
+    assert result["warnings"] == ["agents/openai.yaml metadata could not be read"]
+    assert result["requirements"] == [] and result["invocation"] == "automatic"
+
+
+@DEPENDENCIES
+@pytest.mark.parametrize("header", [
+    "a: &a [*a, *a]\nb: &b [*a, *a, *a]\nc: &c [*b, *b, *b]\nd: [*c, *c, *c, *c]\n",
+    "deep: " + "[" * 5000 + "]" * 5000 + "\n",
+    "description2: " + "x" * 200_000 + "\n",
+])
+def test_hostile_yaml_is_bounded(root, header):
+    text = f"---\nname: hostile\ndescription: Legit\n{header}metadata:\n  openclaw:\n    requires:\n      bins: [node]\n---\n"
+    make_skill(root, "hostile", text)
+    result = inspect([root], "hostile")
+    assert len(json.dumps(result)) < 64 * 1024
+    assert "xxxxxxxxxx" not in json.dumps(result)
+
+
+@DEPENDENCIES
+def test_inspection_never_executes_scripts(root, tmp_path):
+    marker = tmp_path.resolve() / "executed.txt"
+    script = f"open({str(marker)!r}, 'w').write('ran')\n"
+    body = "```bash\npython3 scripts/run.py\nbash scripts/run.sh\n```\n"
+    make_skill(root, "runner", manifest("runner", body=body),
+               {"scripts/run.py": script, "scripts/run.sh": f"echo ran > '{marker}'\n"})
+    inspect([root], "runner")
+    session_call([root], ("inspect_skill", {"name": "runner"}))
+    assert not marker.exists()
+
+
+# MCP wire contract ---------------------------------------------------------------------
+
+@DEPENDENCIES
+def test_mcp_result_is_structured_and_errors_match_load_skill(root, tmp_path):
+    make_skill(root, "wired", manifest("wired"), {"references/a.md": "a"})
+    inspected, missing, invalid, load_missing = session_call(
+        [root], ("inspect_skill", {"name": "wired"}), ("inspect_skill", {"name": "missing"}),
+        ("inspect_skill", {"name": "Bad"}), ("load_skill", {"name": "missing"}),
+    )
+    assert not inspected["isError"]
+    assert inspected["structuredContent"] == inspect([root], "wired")
+    assert missing["isError"] and missing["content"][0]["text"].endswith("Skill not found")
+    assert invalid["isError"] and invalid["content"][0]["text"].endswith("Invalid skill name")
+    assert missing["content"][0]["text"].replace("inspect_skill", "load_skill") == load_missing["content"][0]["text"]
+    assert str(tmp_path.resolve()) not in json.dumps([inspected, missing, invalid])

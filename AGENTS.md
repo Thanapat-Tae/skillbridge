@@ -4,10 +4,11 @@ These rules apply to every agent working in this repository. `CLAUDE.md` imports
 
 ## Source of truth
 
-- Scope: [docs/proposal.md](docs/proposal.md) (approved proposal v1.1). Do not expand it.
-- The MVP exposes only `list_skills()`, `load_skill(name)` and `read_reference(name, path)`.
+- Scope: [docs/proposal.md](docs/proposal.md) (approved proposal v1.2). Do not expand it.
+- The server exposes only `list_skills()`, `load_skill(name)`, `read_reference(name, path)` and `inspect_skill(name)`.
 - List only frontmatter names and descriptions. Use configured root precedence, deduplicate, sort by name, and report unusable metadata explicitly.
-- ChatGPT selects skills. Do not add server-side AI, embeddings, ranking, search, editing, installation, execution, synchronization or compatibility features.
+- `inspect_skill(name)` reports metadata about one skill on demand: a bounded inventory of supporting-file paths, kinds and sizes; the status of companion skills it references, one level deep; and declared or inferred requirements as bounded identifiers. It returns no file contents, descriptions or instructions, and catalog scans never inspect skills.
+- ChatGPT selects skills. Do not add server-side AI, embeddings, ranking, search, editing, installation, execution, runtime probing, MCP proxying, caching, recursive dependency graphs, synchronization or compatibility features.
 
 ## Stack
 
@@ -20,6 +21,8 @@ These rules apply to every agent working in this repository. `CLAUDE.md` imports
 - Every tool is read-only and annotated `readOnlyHint: true`.
 - Accept skill names matching `^[a-z0-9][a-z0-9-]*$` only; resolve against configured roots.
 - Resolve every requested path, then confirm it is inside the skill directory. Reject `..`, absolute paths, drive letters, UNC paths, symlinks, junctions and other reparse points.
+- A directory listing never authorizes anything. Before a name, size or other metadata reaches a response, verify the actual object: no link or reparse point, a regular file with one link (or a directory), inside the skill. Omit hidden and invalid names entirely. Enforce traversal, output and parsing budgets.
+- Extract only explicitly permitted identifiers from metadata. Never return arbitrary YAML values, URLs, environment values, credentials, command arguments or machine paths.
 - Return explicit errors for missing skills or files; never fall back to a guess.
 - Never log or return file contents outside the authorized roots.
 - Never commit API keys, credentials, tunnel identifiers, real skill roots, personal skills or machine-specific config. Use placeholders and test fixtures.

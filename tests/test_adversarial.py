@@ -168,6 +168,10 @@ def race(roots, swap_in, swap_out, calls, rounds=60):
                         # A scan that overlaps a swap may omit entries, never add foreign ones.
                         skills = result.structuredContent["skills"]
                         assert all(skill in legit for skill in skills), skills
+                    elif tool == "inspect_skill":
+                        # Likewise an inventory may omit files, never report foreign ones.
+                        files = result.structuredContent["files"]
+                        assert all(entry in legit for entry in files), files
                     else:
                         assert result.content[0].text == legit
         finally:
@@ -267,3 +271,124 @@ def test_race_root_ancestor_swapped_with_link(homes, kind):
     tmp_path, home, evil = homes
     require_link(kind, evil, tmp_path / "probe")
     race([home / "skills"], *directory_swaps(kind, home, evil), [LOAD, REFERENCE, CATALOG])
+
+
+# inspect_skill (plan v0.3.0, section 11) ------------------------------------------------
+
+INSPECTION = pytest.mark.xfail(strict=True, reason="inspect_skill not registered yet")
+CANARY = "OUTSIDE-CANARY"
+GUIDE = {"path": "docs/guide.txt", "kind": "other", "size_bytes": 16, "within_read_limit": True}
+INSPECT = ("inspect_skill", {"name": "example"}, [GUIDE])
+
+
+@INSPECTION
+@pytest.mark.parametrize("kind", LINK_KINDS)
+@pytest.mark.parametrize("swapped", ["skill", "docs"])
+def test_race_inspection_while_directories_are_swapped_with_links(homes, kind, swapped):
+    tmp_path, home, evil = homes
+    require_link(kind, evil, tmp_path / "probe")
+    relative = Path("skills/example") / ("docs" if swapped == "docs" else "")
+    race([home / "skills"], *directory_swaps(kind, home / relative, evil / relative), [INSPECT, LOAD])
+
+
+@INSPECTION
+@pytest.mark.parametrize("kind", LINK_KINDS)
+def test_inventory_omits_linked_and_hard_linked_entries(homes, kind):
+    from test_catalog_authorization import session_call
+
+    tmp_path, home, evil = homes
+    require_link(kind, evil, tmp_path / "probe")
+    outside = evil / "canaries"
+    outside.mkdir()
+    (outside / f"{CANARY}-in-dir.txt").write_bytes(b"x" * 4242)
+    (outside / f"{CANARY}.txt").write_bytes(b"y" * 4343)
+    docs = home / "skills" / "example" / "docs"
+    link_directory(kind, outside, docs / "linked-dir")
+    create_link_or_skip("Hard-link", os.link, outside / f"{CANARY}.txt", docs / "hard-link.txt")
+    try:
+        (docs / "linked-file.txt").symlink_to(outside / f"{CANARY}.txt")
+    except OSError:
+        pass  # Symlink privilege is optional here; the directory and hard links still run.
+
+    [result] = session_call([home / "skills"], ("inspect_skill", {"name": "example"}))
+
+    assert result["structuredContent"]["files"] == [GUIDE]
+    flattened = str(result)
+    for leak in (CANARY, "4242", "4343", "linked-dir", "hard-link", str(tmp_path)):
+        assert leak not in flattened, leak
+
+
+@INSPECTION
+def test_inventory_bounds_work_on_an_oversized_directory(homes, monkeypatch):
+    from test_catalog_authorization import session_call
+
+    _, home, _ = homes
+    crowded = home / "skills" / "example" / "crowded"
+    crowded.mkdir()
+    for index in range(10_050):
+        (crowded / f"f{index:05d}.txt").write_bytes(b"")
+
+    yielded, real = [0], os.scandir
+
+    class Counting:
+        def __init__(self, entries):
+            self.entries = entries
+
+        def __iter__(self):
+            return self
+
+        def __next__(self):
+            entry = next(self.entries)
+            yielded[0] += 1
+            return entry
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *details):
+            self.entries.close()
+
+        def close(self):
+            self.entries.close()
+
+    monkeypatch.setattr(os, "scandir", lambda *args, **kwargs: Counting(real(*args, **kwargs)))
+    start = time.perf_counter()
+    [result] = session_call([home / "skills"], ("inspect_skill", {"name": "example"}))
+    elapsed = time.perf_counter() - start
+
+    structured = result["structuredContent"]
+    assert structured["truncated"] is True
+    assert len(structured["files"]) <= 128
+    # 512 entries examined, plus at most one read to learn that more remain.
+    assert yielded[0] <= 513, yielded[0]
+    assert elapsed < 10, elapsed
+
+
+@INSPECTION
+def test_inventory_omits_names_that_are_not_valid_unicode(homes):
+    from test_catalog_authorization import session_call
+
+    _, home, _ = homes
+    docs = home / "skills" / "example" / "docs"
+    try:
+        if os.name == "nt":
+            (docs / "bad\udcff.txt").write_bytes(b"x")
+        else:
+            with open(os.path.join(os.fsencode(docs), b"bad\xff.txt"), "wb") as stream:
+                stream.write(b"x")
+    except (OSError, UnicodeError) as error:
+        pytest.skip(f"cannot create an invalid filename here: {error}")
+
+    [result] = session_call([home / "skills"], ("inspect_skill", {"name": "example"}))
+    assert result["structuredContent"]["files"] == [GUIDE]
+
+
+@INSPECTION
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFOs need POSIX")
+def test_inventory_omits_nonregular_files(homes):
+    from test_catalog_authorization import session_call
+
+    _, home, _ = homes
+    os.mkfifo(home / "skills" / "example" / "docs" / "pipe")
+    [result] = session_call([home / "skills"], ("inspect_skill", {"name": "example"}))
+    assert result["structuredContent"]["files"] == [GUIDE]

@@ -492,3 +492,28 @@ def test_initialization_describes_explicit_manual_only_requests(tmp_path):
             "mentioned is not a request. Never select a manual-only skill automatically.",
         ),
     )
+
+
+@pytest.mark.xfail(strict=True, reason="inspect_skill not registered yet")
+def test_stdio_exposes_exactly_four_read_only_tools_including_inspect_skill(library):
+    first, second, _ = library
+
+    async def checks(session):
+        tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+        assert set(tools) == {"load_skill", "read_reference", "list_skills", "inspect_skill"}
+        assert all(tool.annotations.readOnlyHint is True for tool in tools.values())
+        inspect = tools["inspect_skill"]
+        assert inspect.inputSchema["required"] == ["name"]
+        assert inspect.inputSchema["properties"]["name"]["type"] == "string"
+        assert "without executing anything" in inspect.description
+        assert set(inspect.outputSchema["properties"]) == {
+            "name", "invocation", "files", "companions", "requirements", "truncated", "warnings",
+        }
+        result = await session.call_tool("inspect_skill", {"name": "example"})
+        assert not result.isError, result.content
+        assert result.structuredContent["files"] == [
+            {"path": "docs/guide.txt", "kind": "other", "size_bytes": 16, "within_read_limit": True},
+        ]
+        await expect_error(session, "inspect_skill", {"name": "missing"}, "Skill not found")
+
+    run_client([first, second], checks)

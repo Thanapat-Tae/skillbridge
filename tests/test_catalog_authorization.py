@@ -208,3 +208,94 @@ def test_cased_directory_in_earlier_root_is_skipped_for_load_and_catalog(two_roo
     assert listing["structuredContent"] == {
         "skills": [{"name": "foo", "description": "Second root"}], "errors": [],
     }
+
+
+# inspect_skill: enumeration must never authorize a name (plan v0.3.0, section 11) --------
+
+INSPECTION = pytest.mark.xfail(strict=True, reason="inspect_skill not registered yet")
+CANARY = "OUTSIDE-CANARY"
+
+
+def inject_at_scandir(monkeypatch, index, before, after=None):
+    """Run `before` just before the `index`-th directory listing and `after` once it is open."""
+    calls, fired = [0], []
+    real = os.scandir
+
+    def scandir(*args, **kwargs):
+        calls[0] += 1
+        if calls[0] != index:
+            return real(*args, **kwargs)
+        fired.append(True)
+        before()
+        try:
+            return real(*args, **kwargs)
+        finally:
+            if after:
+                after()
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    return fired
+
+
+@pytest.fixture
+def inspected_homes(tmp_path):
+    """`target` has one subdirectory; the attacker tree has the same shape and canary names."""
+    tmp_path = tmp_path.resolve()
+    home, evil = tmp_path / "home", tmp_path / "evil"
+    write_skill(home / "skills", "target", manifest("target"))
+    (home / "skills" / "target" / "references").mkdir()
+    (home / "skills" / "target" / "references" / "legit.md").write_bytes(b"legit")
+    write_skill(evil / "skills", "target", manifest("target", SECRET))
+    (evil / "skills" / "target" / f"{CANARY}.txt").write_bytes(b"x" * 4242)
+    (evil / "skills" / "target" / "references").mkdir()
+    (evil / "skills" / "target" / "references" / f"{CANARY}.md").write_bytes(b"y" * 4343)
+    return tmp_path, home, evil
+
+
+@INSPECTION
+@pytest.mark.parametrize("kind", LINK_KINDS)
+@pytest.mark.parametrize("swapped", ["root", "skill", "references"])
+@pytest.mark.parametrize("restored", [False, True], ids=["stays-swapped", "restored-after-open"])
+def test_inventory_swap_during_enumeration_never_discloses_outside_names(
+    inspected_homes, monkeypatch, kind, swapped, restored,
+):
+    tmp_path, home, evil = inspected_homes
+    require_link(kind, evil, tmp_path / "probe")
+    relative = {"root": Path("skills"), "skill": Path("skills/target"),
+                "references": Path("skills/target/references")}[swapped]
+    replaced, target = home / relative, evil / relative
+    parked = replaced.with_name(replaced.name + "-parked")
+
+    def swap_in():
+        replaced.rename(parked)
+        link_directory(kind, target, replaced)
+
+    def swap_out():
+        unlink_directory(replaced)
+        parked.rename(replaced)
+
+    # The skill directory is listed first, its only subdirectory second.
+    index = 2 if swapped == "references" else 1
+    fired = inject_at_scandir(monkeypatch, index, swap_in, swap_out if restored else None)
+    [result] = session_call([home / "skills"], ("inspect_skill", {"name": "target"}))
+
+    assert fired, "the inventory never listed the swapped directory"
+    flattened = json.dumps(result)
+    assert CANARY not in flattened and SECRET not in flattened
+    assert "4242" not in flattened and "4343" not in flattened
+    assert str(evil) not in flattened and str(tmp_path) not in flattened
+    files = (result.get("structuredContent") or {}).get("files", [])
+    assert {entry["path"] for entry in files} <= {"references/legit.md"}, result
+
+
+@INSPECTION
+@pytest.mark.parametrize("kind", LINK_KINDS)
+def test_cased_link_in_earlier_root_blocks_inspection(two_roots, case_insensitive_lookup, kind):
+    tmp_path, first, second, outside = two_roots
+    require_link(kind, outside / "private", tmp_path / "probe")
+    link_directory(kind, outside / "private", first / "Foo")
+
+    [inspected] = session_call([first, second], ("inspect_skill", {"name": "foo"}))
+
+    assert inspected["isError"] and "Unauthorized path" in inspected["content"][0]["text"]
+    assert SECRET not in json.dumps(inspected) and str(tmp_path) not in json.dumps(inspected)
