@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import struct
 
 
 MAX_FILE_BYTES = 256 * 1024
@@ -50,8 +51,14 @@ if os.name == "nt":
         ]
 
     file_information.argtypes = (wintypes.HANDLE, ctypes.POINTER(FileInformation))
+    directory_information = kernel32.GetFileInformationByHandleEx
+    directory_information.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD)
+    directory_information.restype = wintypes.BOOL
     INVALID_HANDLE = wintypes.HANDLE(-1).value
     READ_ATTRIBUTES, SHARE_ALL, OPEN_EXISTING = 0x80, 0x7, 3
+    LIST_DIRECTORY, SYNCHRONIZE = 0x1, 0x100000
+    # FILE_INFO_BY_HANDLE_CLASS values and ERROR_NO_MORE_FILES.
+    ID_BOTH_DIRECTORY, ID_BOTH_DIRECTORY_RESTART, NO_MORE_FILES = 10, 11, 18
     # Directories need backup semantics; the reparse flag opens a link itself, never its target.
     OPEN_OBJECT_ITSELF = 0x02000000 | 0x00200000
 
@@ -252,10 +259,10 @@ def inventory_name(name: str) -> bool:
 
 
 if os.name == "nt":
-    def verified_entry(path: Path) -> tuple[bool, int] | None:
-        """Open `path` itself, never a link target; return (is_directory, size) when the opened
-        object is a plain directory, or a regular file with one link, at exactly `path`."""
-        handle = create_file(str(path), READ_ATTRIBUTES, SHARE_ALL, None, OPEN_EXISTING,
+    def open_verified(path: Path, access: int) -> tuple[int, FileInformation]:
+        """Open the object at `path` itself, never a link target, and confirm it is no reparse
+        point and sits at exactly `path`. Returns the open handle and its information."""
+        handle = create_file(str(path), access, SHARE_ALL, None, OPEN_EXISTING,
                              OPEN_OBJECT_ITSELF, None)
         if handle == INVALID_HANDLE:
             raise ctypes.WinError(ctypes.get_last_error())
@@ -263,66 +270,113 @@ if os.name == "nt":
             info = FileInformation()
             if not file_information(handle, ctypes.byref(info)):
                 raise ctypes.WinError(ctypes.get_last_error())
-            if info.attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-                return None
-            try:
-                if handle_path(handle) != extended_path(path):
-                    return None
-            except SkillError:  # The path changed while it was being read: unverified.
-                return None
+            # A path that changes while it is being read is unverified as well.
+            if info.attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT \
+                    or handle_path(handle) != extended_path(path):
+                raise SkillError("Unauthorized path")
+            return handle, info
+        except BaseException:
+            close_handle(handle)
+            raise
+
+    def identity(info: FileInformation) -> tuple[int, int]:
+        return info.volume, info.index_high << 32 | info.index_low
+
+    class VerifiedDirectory:
+        """Holds a handle to a verified directory and lists through that handle, so a path
+        swapped after verification can neither add entries nor change what is counted.
+        Each entry is reopened by path and must be the very object the listing named."""
+
+        def __init__(self, path: Path, expected: tuple[int, int] | None = None):
+            self.handle, info = open_verified(path, LIST_DIRECTORY | READ_ATTRIBUTES | SYNCHRONIZE)
+            self.path, self.identity = path, identity(info)
+            if not info.attributes & stat.FILE_ATTRIBUTE_DIRECTORY \
+                    or expected not in (None, self.identity):
+                self.close()
+                raise SkillError("Unauthorized path")
+
+        def entries(self):
+            """Yield (name, file ID) for every entry of this directory object; the ID is None
+            for an entry the listing marks as a link, which is never reported."""
+            buffer = ctypes.create_string_buffer(64 * 1024)
+            kind = ID_BOTH_DIRECTORY_RESTART
+            while directory_information(self.handle, kind, buffer, len(buffer)):
+                kind, offset = ID_BOTH_DIRECTORY, 0
+                while True:
+                    # FILE_ID_BOTH_DIR_INFO: NextEntryOffset, FileAttributes, FileNameLength,
+                    # FileId and FileName.
+                    following, = struct.unpack_from("<I", buffer, offset)
+                    attributes, length = struct.unpack_from("<II", buffer, offset + 56)
+                    file_id, = struct.unpack_from("<Q", buffer, offset + 96)
+                    name = buffer.raw[offset + 104:offset + 104 + length].decode(
+                        "utf-16-le", "surrogatepass")
+                    if name not in (".", ".."):
+                        linked = attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                        yield name, None if linked else file_id
+                    if not following:
+                        break
+                    offset += following
+            if ctypes.get_last_error() != NO_MORE_FILES:
+                raise ctypes.WinError(ctypes.get_last_error())
+
+        def entry(self, name: str, file_id: int) -> tuple[bool, int] | None:
+            """(is_directory, size) for a plain directory or single-link regular file; None
+            for another kind of object. Raises SkillError unless the object at `name` is the
+            one the listing named."""
+            handle, info = open_verified(self.path / name, READ_ATTRIBUTES)
+            close_handle(handle)
+            if identity(info) != (self.identity[0], file_id):
+                raise SkillError("Unauthorized path")
             if info.attributes & stat.FILE_ATTRIBUTE_DIRECTORY:
                 return True, 0
             if info.links != 1:
                 return None
             return False, info.size_high << 32 | info.size_low
-        finally:
-            close_handle(handle)
 
-    class VerifiedDirectory:
-        """Lists by path; every entry is then verified on its own, so a directory swapped
-        after verification can only make entries disappear, never contribute them."""
-
-        def __init__(self, path: Path):
-            if verified_entry(path) != (True, 0):
-                raise SkillError("Unauthorized path")
-            self.path = path
-
-        def entries(self):
-            return os.scandir(self.path)
-
-        def entry(self, name: str) -> tuple[bool, int] | None:
-            return verified_entry(self.path / name)
-
-        def child(self, name: str) -> "VerifiedDirectory":
-            return VerifiedDirectory(self.path / name)
+        def child(self, name: str, file_id: int) -> "VerifiedDirectory":
+            return VerifiedDirectory(self.path / name, (self.identity[0], file_id))
 
         def close(self):
-            pass
+            if self.handle is not None:
+                close_handle(self.handle)
+                self.handle = None
 else:
     class VerifiedDirectory:
         """Holds a descriptor for the directory itself; entries are examined relative to it."""
 
-        def __init__(self, path: Path | None = None, *, parent: int | None = None, name: str = ""):
+        def __init__(self, path: Path | None = None, *, parent: int | None = None, name: str = "",
+                     expected: tuple[int, int] | None = None):
             with ExitStack() as stack:
                 if parent is None:
                     directory = open_directory(path, stack)
                     self.fd = os.dup(directory)
                 else:
                     self.fd = os.open(name, DIRECTORY_FLAGS, dir_fd=parent)
+            info = os.fstat(self.fd)
+            if expected not in (None, (info.st_dev, info.st_ino)):
+                self.close()
+                raise SkillError("Unauthorized path")
+            self.device = info.st_dev
 
         def entries(self):
-            return os.scandir(self.fd)
+            """Yield (name, inode) for every entry of this directory object; the inode is
+            None for a symlink, which is never reported."""
+            with os.scandir(self.fd) as entries:
+                for entry in entries:
+                    yield entry.name, None if entry.is_symlink() else entry.inode()
 
-        def entry(self, name: str) -> tuple[bool, int] | None:
+        def entry(self, name: str, inode: int) -> tuple[bool, int] | None:
             info = os.stat(name, dir_fd=self.fd, follow_symlinks=False)
+            if (info.st_dev, info.st_ino) != (self.device, inode):
+                raise SkillError("Unauthorized path")
             if stat.S_ISDIR(info.st_mode):
                 return True, 0
             if stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
                 return False, info.st_size
             return None
 
-        def child(self, name: str) -> "VerifiedDirectory":
-            return VerifiedDirectory(parent=self.fd, name=name)
+        def child(self, name: str, inode: int) -> "VerifiedDirectory":
+            return VerifiedDirectory(parent=self.fd, name=name, expected=(self.device, inode))
 
         def close(self):
             os.close(self.fd)
@@ -340,32 +394,33 @@ def list_skill_files(skill: Path) -> SkillFiles:
     examined = 0
     try:
         top = VerifiedDirectory(skill)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError) as error:  # The skill itself was checked by find_skill.
         raise SkillError("Could not access skill") from error
 
     def walk(directory: VerifiedDirectory, parts: tuple[str, ...]) -> bool:
         """Return False once a budget stops the whole inventory."""
         nonlocal examined
         names = []
+        entries = directory.entries()
         try:
-            with directory.entries() as entries:
-                for entry in entries:
-                    if examined == MAX_INVENTORY_ENTRIES:
-                        result.limits.add("entries")
-                        break
-                    examined += 1
-                    # load_skill already serves the root SKILL.md.
-                    if inventory_name(entry.name) and (parts or not is_manifest(entry.name)):
-                        names.append(entry.name)
+            for name, object_id in entries:
+                if examined == MAX_INVENTORY_ENTRIES:
+                    result.limits.add("entries")
+                    break
+                examined += 1
+                # load_skill already serves the root SKILL.md.
+                if object_id is not None and inventory_name(name) \
+                        and (parts or not is_manifest(name)):
+                    names.append((name, object_id))
         except OSError:
             result.limits.add("unreadable")
             return True
-        for name in sorted(names):
+        finally:
+            entries.close()
+        for name, object_id in sorted(names):
             try:
-                kind = directory.entry(name)
-            except FileNotFoundError:
-                continue
-            except OSError:
+                kind = directory.entry(name, object_id)
+            except (OSError, SkillError):  # Gone or replaced since it was listed.
                 result.limits.add("unreadable")
                 continue
             if kind is None:
@@ -381,7 +436,7 @@ def list_skill_files(skill: Path) -> SkillFiles:
                 result.limits.add("depth")
             else:
                 try:
-                    child = directory.child(name)
+                    child = directory.child(name, object_id)
                 except (OSError, SkillError):
                     result.limits.add("unreadable")
                     continue
