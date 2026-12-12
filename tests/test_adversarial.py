@@ -5,6 +5,7 @@ from pathlib import Path
 import stat
 import threading
 import time
+import traceback
 
 import pytest
 
@@ -129,13 +130,18 @@ def test_linked_skill_directories_are_omitted_from_catalog(homes, kind):
     run_client([root], checks)
 
 
+# Windows refuses renames and replacements while the server holds a handle. Removing a
+# junction the server has open only marks it delete-pending, and renaming onto that name
+# fails with ERROR_ALREADY_EXISTS until the handle closes.
+TRANSIENT = (PermissionError, FileExistsError) if os.name == "nt" else (PermissionError,)
+
+
 def retry(step, stop):
-    # Windows refuses renames and replacements while the server holds a handle.
     while not stop.is_set():
         try:
             step()
             return
-        except PermissionError:
+        except TRANSIENT:
             time.sleep(0)
 
 
@@ -149,8 +155,8 @@ def race(roots, swap_in, swap_out, calls, rounds=60):
                 retry(swap_in, stop)
                 retry(swap_out, stop)
                 flips[0] += 1
-        except BaseException as error:  # Surface thread failures in the test.
-            failures.append(error)
+        except BaseException:  # Surface thread failures in the test, with their traceback.
+            failures.append(f"after {flips[0]} flips:\n{traceback.format_exc()}")
 
     async def checks(session):
         thread = threading.Thread(target=flip)
@@ -177,7 +183,7 @@ def race(roots, swap_in, swap_out, calls, rounds=60):
         finally:
             stop.set()
             thread.join(timeout=30)
-        assert not failures, failures
+        assert not failures, "\n".join(failures)
         assert flips[0] > 0, "the race never flipped"
 
     try:
@@ -187,7 +193,7 @@ def race(roots, swap_in, swap_out, calls, rounds=60):
             try:
                 swap_out()
                 break
-            except PermissionError:
+            except TRANSIENT:
                 time.sleep(0.001)
 
 
