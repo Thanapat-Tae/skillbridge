@@ -198,10 +198,7 @@ class Invocation:
         self.warnings, self.document, self.body = [], None, ""
         try:
             header, self.body = split_frontmatter(text)
-            try:
-                self.document = compose_frontmatter(header, AliasTrackingLoader)
-            except (ValueError, RecursionError):
-                raise SkillError("Malformed frontmatter") from None
+            self.document = compose_frontmatter(header, AliasTrackingLoader)
             _, manual_only = document_metadata(name, self.document)
             self.invocation = "explicit_only" if manual_only else "automatic"
         except SkillError as error:

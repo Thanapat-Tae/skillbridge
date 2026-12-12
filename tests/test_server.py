@@ -306,6 +306,29 @@ def test_list_skills_extracts_metadata_in_name_order_with_root_precedence(tmp_pa
     run_client([first, second], checks)
 
 
+def test_list_skills_isolates_invalid_yaml_escapes_to_their_skill(tmp_path):
+    # PyYAML raises ValueError, not YAMLError, for an escape beyond U+10FFFF. It used to fail
+    # the whole catalog with the raw parser message.
+    root = tmp_path.resolve() / "skills"
+    write_manifest(root, "alpha", "---\nname: alpha\ndescription: First\n---\n")
+    write_manifest(root, "bad-escape", '---\nname: bad-escape\ndescription: "\\U00110000"\n---\n')
+    write_manifest(root, "zeta", "---\nname: zeta\ndescription: \"\\U0010FFFF ok\"\n---\n")
+
+    async def checks(session):
+        result = await session.call_tool("list_skills", {})
+        assert not result.isError
+        assert "chr()" not in str(result.structuredContent)
+        assert result.structuredContent == {
+            "skills": [
+                {"name": "alpha", "description": "First"},
+                {"name": "zeta", "description": "\U0010FFFF ok"},
+            ],
+            "errors": [{"name": "bad-escape", "error": "Malformed frontmatter"}],
+        }
+
+    run_client([root], checks)
+
+
 def test_list_skills_reports_metadata_errors_without_falling_back(tmp_path):
     tmp_path = tmp_path.resolve()
     first, second = tmp_path / "first", tmp_path / "second"

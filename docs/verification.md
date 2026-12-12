@@ -77,7 +77,7 @@ the wire contract. The figures below are for the remediated code (`53082fd`).
 Linux CI, a repeat independent review and live ChatGPT checks of
 `inspect_skill` are still pending.
 
-- **Automated tests:** 130 passed, two POSIX-only skips (a FIFO, and filenames
+- **Automated tests:** 131 passed, two POSIX-only skips (a FIFO, and filenames
   Windows cannot create). The three installer cases that install packages were
   deselected; they were not rerun for this remediation. Each review finding has
   a regression test with positive and negative controls. All 19 negative cases
@@ -87,6 +87,10 @@ Linux CI, a repeat independent review and live ChatGPT checks of
   compared 596 responses with v0.2.2. It found no differences and no leaks apart
   from the single additive `inspect_skill` entry in `tools/list`. Inspecting all
   27 adversarial names produced no leaks and the same errors as `load_skill`.
+  The one intentional difference is outside that fixture: a skill with an
+  invalid Unicode escape in its frontmatter used to fail all of `list_skills`.
+  It is now a per-skill `Malformed frontmatter` error, and its valid neighbors
+  remain listed (`test_list_skills_isolates_invalid_yaml_escapes_to_their_skill`).
 - **Legacy performance:** `benchmarks/ab_bench.py`, interleaved, 10 rounds,
   sizes 10–1,000. Median ratios for `list_skills`, `load_skill` and
   `read_reference` were 0.97–1.05 pooled and 0.95–1.03 paired. p95 ratios were

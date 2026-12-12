@@ -34,9 +34,14 @@ The tool never runs, installs or probes anything.
 
 ## Compatibility
 
-`list_skills`, `load_skill` and `read_reference` are unchanged: comparing 596
-responses with v0.2.2 found no differences. An interleaved benchmark found no
-regression beyond noise. Use **Refresh** in the ChatGPT plugin settings to see
+`list_skills`, `load_skill` and `read_reference` are unchanged for valid input:
+comparing 596 responses with v0.2.2 found no differences. An interleaved
+benchmark found no regression beyond noise.
+
+One intentional exception: in v0.2.2, a single SKILL.md whose frontmatter has a
+Unicode escape beyond U+10FFFF (such as `"\U00110000"`) failed the whole
+`list_skills` call with a raw parser message. That skill is now reported in
+`errors` as `Malformed frontmatter`, and the other skills are still listed. Use **Refresh** in the ChatGPT plugin settings to see
 the new tool. No configuration changes are needed.
 
 ## Known limitations

@@ -54,7 +54,7 @@ def compose_frontmatter(header: str, loader: type[yaml.SafeLoader] = yaml.SafeLo
     """Compose the header as YAML nodes; no value is constructed and aliases are not expanded."""
     try:
         document = yaml.compose(header, Loader=loader)
-    except (yaml.YAMLError, RecursionError):
+    except (yaml.YAMLError, RecursionError, ValueError):  # ValueError: escapes past U+10FFFF.
         raise SkillError("Malformed frontmatter") from None
     if document is None:
         raise SkillError("Missing frontmatter metadata")
