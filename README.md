@@ -30,8 +30,10 @@ See the [recorded verification](docs/verification.md#live-chatgpt-integration).
 | `list_skills()` | Discoverable skill names and descriptions from YAML frontmatter, plus manifest and metadata errors |
 | `load_skill(name)` | The full `SKILL.md` for the exact skill name |
 | `read_reference(name, path)` | One supporting file at a relative path inside that skill's folder. Path segments starting with `.` are rejected. |
+| `inspect_skill(name)` | Metadata about one skill: supporting-file paths, kinds and sizes; the status of companion skills it references; and declared or inferred requirements such as runtimes, CLIs, MCP servers and agents. No file contents. |
 
-All three tools are read-only. See [what the server protects](docs/security.md).
+All four tools are read-only. None of them runs, installs or probes anything.
+See [what the server protects](docs/security.md).
 
 ## Quick start
 
@@ -99,6 +101,29 @@ Automatic selection is [still unverified](docs/verification.md#known-limitations
 
 Open the chat's tool activity to check which tools actually ran. See
 [how the recorded results were verified](docs/verification.md#live-chatgpt-integration).
+
+### Inspect a skill's resources and dependencies
+
+```text
+@SkillBridge Inspect the caveman skill. What supporting files, companion skills
+and tools does it need?
+```
+
+ChatGPT should call `inspect_skill` after it has selected a skill, and only when
+supporting files or dependencies matter. Instruction-only skills need no extra
+call. The intended workflow:
+
+1. Select a skill with `list_skills()` or an explicit request.
+2. Load it with `load_skill()`.
+3. Call `inspect_skill()` when supporting resources or dependencies matter.
+4. Read only the supporting text it needs with `read_reference()`.
+5. Use existing, authorized execution tools only within the request's scope, and
+   report whether the workflow actually completed.
+
+Requirements are labeled `declared` (from the skill's metadata) or `inferred`
+(from narrow patterns in its instructions). Neither proves that a tool is
+installed or that using it is authorized. Companion skills are resolved one
+level deep, and only their status is reported. See [inspection limits](docs/security.md#skill-inspection).
 
 ### Try the optional plain-text convention
 

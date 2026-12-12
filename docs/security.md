@@ -73,6 +73,45 @@ when ChatGPT uses it. Keep passwords, credentials, and personal data out of
 skill files. Only authorize skills you trust. A malicious skill can steer
 ChatGPT's answers through its instructions.
 
+## Skill inspection
+
+`inspect_skill(name)` discloses metadata, so it follows the same authorization as
+`load_skill`: the skill is resolved through the configured roots, with the same
+precedence and errors. It never lists catalogs or other skills.
+
+- **Supporting files.** The server walks the skill folder without following
+  links and without reading contents. A directory listing only proposes names;
+  before a path or size reaches the response, the server opens the entry itself
+  and confirms that it is a plain directory, or a regular file with one link,
+  at its exact verified location. On Windows it opens an attributes-only handle
+  that never follows a reparse point and compares the handle's final path with
+  the expected path. On POSIX it uses no-follow directory descriptors.
+  Symlinks, junctions, hard links, reparse points, devices, pipes, hidden names
+  and names `read_reference` could not address are omitted entirely. An entry
+  replaced during the walk is omitted, never reported from its new target.
+- **Budgets.** At most 512 entries examined, 4 path levels, 128 files, 16
+  companions, 32 requirements, and a 64 KiB result. A result that reaches a
+  budget is marked `truncated`, with a fixed warning.
+- **Metadata.** Frontmatter and `agents/openai.yaml` are parsed as YAML nodes,
+  without constructing values or expanding aliases, and are read only at fixed
+  keys. Only identifiers that match narrow patterns are returned: skill names,
+  runtime and CLI names, MCP server names, agent names and recognized host tool
+  names. URLs, headers, environment values, command arguments, descriptions and
+  local paths are never returned.
+- **Inferred requirements** come only from the first word of command lines in
+  code, for a fixed set of well-known runtimes and CLIs, and from
+  `subagent_type` values. They are hints, not evidence that a tool is installed
+  or authorized.
+- **Companion skills** are resolved one level deep. Only their status is
+  returned: `available`, `explicit_only`, `missing`, `invalid` or `unknown`
+  (for a location that is unsafe or unreadable). Nothing from a companion's
+  frontmatter or body is returned. Conflicting invocation metadata is reported
+  conservatively as `explicit_only`.
+
+Inspection never runs, installs or probes anything, and it never treats skill
+content as permission to do so. Execution, where available, belongs to separate
+tools with their own permission boundaries.
+
 ## Credentials
 
 Keep the runtime API key in a password manager and pass it through

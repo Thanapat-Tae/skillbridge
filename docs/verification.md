@@ -66,6 +66,40 @@ did not work without selecting the plugin. This observation is account-specific
 and was not independently reproduced. Plugin selection remains the verified
 activation method.
 
+## v0.3.0 local verification
+
+Recorded on 2026-12-13 on Windows 11 with Python 3.13.18. The baseline was
+v0.2.2 at `cf1f79efcae609d8f238a7685d2ff1781fd543f8`, where the suite passed
+48 tests with no skips. This section covers local checks only. Linux CI,
+independent review and live ChatGPT checks of `inspect_skill` are still pending.
+
+- **Automated tests:** 108 passed. Two skips, both POSIX-only: one test needs a
+  FIFO, and one needs filenames Windows cannot create. They cover functional
+  cases F01–F10, dependency cases D01–D13, enumeration and directory-swap
+  races, symlink, junction and hard-link omission, hidden and non-UTF-8 names,
+  hostile YAML, a directory with more than 10,000 entries, secret-bearing MCP
+  metadata, and a check that no script ever runs.
+- **Legacy parity:** `benchmarks/compare_servers.py --allow-added-tool inspect_skill`
+  compared 596 responses with v0.2.2. It found no differences and no leaks
+  apart from the single additive `inspect_skill` entry in `tools/list`.
+  Inspecting all 27 adversarial names produced no leaks and the same errors as
+  `load_skill`.
+- **Legacy performance:** `benchmarks/ab_bench.py` interleaved A/B, 10 rounds,
+  sizes 10–1,000. Median and p95 ratios stayed between 0.91 and 1.04 for
+  `list_skills`, `load_skill` and `read_reference`. Server readiness changed
+  between −1.4% and +2.6%, and idle RSS by at most +0.8 MiB. A 30-round rerun
+  at 10 skills gave `list_skills` a median ratio of 1.004.
+- **Inspection latency:** `benchmarks/bench_server.py --inspection 200`, warm
+  caches.
+
+  | Shape | p50 | p95 | Files | Result |
+  |---|---|---|---|---|
+  | Minimal | 8.7 ms | 10.6 ms | 0 | 133 B |
+  | Typical | 18.3 ms | 22.8 ms | 6 | 1.2 KiB |
+  | Complex | 63.5 ms | 76.0 ms | 108 | 12.3 KiB |
+  | Maximum (beyond every budget, truncated) | 53.8 ms | 66.4 ms | 128 | 11.8 KiB |
+  | Adversarial (links and hidden entries omitted) | 10.0 ms | 12.2 ms | 1 | 232 B |
+
 ## Known limitations
 
 | Area | Status |

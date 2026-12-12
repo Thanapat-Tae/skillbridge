@@ -6,6 +6,10 @@ process startup, MCP framing and serialization. Needs the bench extra (psutil).
 
     pip install ".[bench]"
     python benchmarks/bench_server.py --src src --out result.json
+
+--inspection adds an inspect_skill workload (v0.3.0 and later) over five synthetic shapes:
+minimal, typical, complex, maximum (beyond every budget) and adversarial (links and
+hidden entries). The legacy workload is unchanged.
 """
 
 import argparse
@@ -57,6 +61,61 @@ def build_library(root: Path, count: int) -> list[str]:
             (skill / "scripts").mkdir()
             (skill / "scripts" / "check.py").write_bytes(b"print('synthetic')\n")
     return listable
+
+
+def build_inspection_library(root: Path) -> dict[str, dict]:
+    """Synthetic skills for each inspection shape, with the result each must produce."""
+    def skill(name, extra="", body="", files=()):
+        directory = root / name
+        directory.mkdir(parents=True)
+        text = f"---\nname: {name}\ndescription: Inspection shape {name}\n{extra}---\n{body}"
+        (directory / "SKILL.md").write_bytes((text + LOREM * 20).encode())
+        for path, size in files:
+            (directory / path).parent.mkdir(parents=True, exist_ok=True)
+            (directory / path).write_bytes(b"x" * size)
+        return directory
+
+    skill("companion-a")
+    skill("companion-b", "disable-model-invocation: true\n")
+    skill("minimal")
+    skill("typical",
+          "metadata:\n  openclaw:\n    requires:\n      bins: [python3, ffmpeg]\n",
+          'Call the Skill tool for "companion-a". Then use the `companion-b` skill.\n'
+          "```bash\npython3 scripts/run.py --input x\nnpx tool check\n```\n",
+          [("scripts/run.py", 2_000), ("scripts/lib/util.py", 1_000), ("references/guide.md", 8_000),
+           ("references/api.md", 12_000), ("assets/logo.svg", 3_000),
+           ("agents/openai.yaml", 120)])
+    (root / "typical" / "agents" / "openai.yaml").write_bytes(
+        b"dependencies:\n  tools:\n    - type: mcp\n      value: github\n")
+    companions = "".join(f"Use the `missing-{index:02d}` skill.\n" for index in range(12))
+    skill("complex",
+          "allowed-tools: \"Read, Grep, Bash(git log:*), mcp__github__create_issue\"\n"
+          "metadata:\n  openclaw:\n    requires:\n      bins: [node, uv, git, docker, jq]\n",
+          companions + 'Dispatch with subagent_type: "review:worker".\n',
+          [(f"{folder}/{sub}/f{index:02d}.md", 4_000)
+           for folder in ("scripts", "references", "assets") for sub in ("a", "b/c", "d/e")
+           for index in range(12)])
+    skill("maximum", "", "", [(f"level-{depth}/" * depth + f"f{index:03d}.txt", 100)
+                              for depth in (1, 2, 3, 5) for index in range(200)])
+    adversarial = skill("adversarial", "", "", [("references/ok.md", 100), (".env", 10),
+                                                (".git/config", 10)])
+    outside = root.parent / "outside"
+    outside.mkdir(exist_ok=True)
+    (outside / "secret.txt").write_bytes(b"outside")
+    for create in (lambda: os.symlink(outside, adversarial / "dir-link", True),
+                   lambda: os.symlink(outside / "secret.txt", adversarial / "file-link"),
+                   lambda: os.link(outside / "secret.txt", adversarial / "hard-link")):
+        try:
+            create()
+        except OSError:
+            pass
+    return {
+        "minimal": {"files": 0, "truncated": False},
+        "typical": {"files": 6, "truncated": False},
+        "complex": {"files": 108, "truncated": False},
+        "maximum": {"files": None, "truncated": True},
+        "adversarial": {"files": 1, "truncated": False},
+    }
 
 
 def provenance(src: Path) -> dict:
@@ -228,6 +287,35 @@ def bench_size(src: Path, base: Path, count: int, rounds: int) -> dict:
     }
 
 
+def bench_inspection(src: Path, base: Path, calls: int) -> dict:
+    root = base / "inspection" / "skills"
+    shapes = build_inspection_library(root)
+    server = Server(src, root)
+    server.initialize()
+    idle = server.memory()
+    report = {}
+    for name, expected in shapes.items():
+        samples = []
+        for index in range(calls + 2):
+            elapsed, result = server.call("inspect_skill", {"name": name})
+            if result.get("isError"):
+                raise RuntimeError(result["content"])
+            inspection = result["structuredContent"]
+            if inspection["truncated"] != expected["truncated"] or (
+                    expected["files"] is not None and len(inspection["files"]) != expected["files"]):
+                raise RuntimeError(f"unexpected inspection of {name}: {len(inspection['files'])} files, "
+                                   f"warnings {inspection['warnings']}")
+            if "outside" in json.dumps(inspection):
+                raise RuntimeError(f"inspection of {name} disclosed an outside entry")
+            if index >= 2:
+                samples.append(elapsed)
+        report[name] = {**summary(samples), "files": len(inspection["files"]),
+                        "result_bytes": len(json.dumps(inspection).encode())}
+    report["memory_idle"], report["memory_after"] = idle, server.memory()
+    server.close()
+    return report
+
+
 def bench_startup(src: Path, base: Path, runs: int) -> dict:
     root = base / "startup" / ".claude" / "skills"
     build_library(root, 100)
@@ -249,6 +337,8 @@ def main():
     parser.add_argument("--work", type=Path, help="parent for the synthetic library (default: temp)")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--expect-commit", help="abort unless the source tree is at this commit")
+    parser.add_argument("--inspection", type=int, metavar="CALLS", default=0,
+                        help="also time CALLS inspect_skill calls per synthetic shape")
     args = parser.parse_args()
     source = provenance(args.src.resolve())
     expect_commit("--src", source, args.expect_commit)
@@ -264,6 +354,8 @@ def main():
                 for count in map(int, args.sizes.split(","))
             ],
         }
+        if args.inspection:
+            report["inspection"] = bench_inspection(args.src.resolve(), base, args.inspection)
     finally:
         shutil.rmtree(base, ignore_errors=True)
     output = json.dumps(report, indent=2)
