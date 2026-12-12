@@ -118,8 +118,10 @@ advisory.
   invocation of one skill, optionally as a list item and with a final period:
   ``Use the `name` skill`` (or `invoke`, `load`, `run`, `call`),
   `Call the Skill tool for "name"` (or `use`, `invoke`; `with`), or
-  `Skill("name")`. Anything else on the line, such as a negation, a condition or
-  a second name, means no inference: a missed companion is preferred to an
+  `Skill("name")`. The one two-name form is
+  `Call the Skill tool twice, for "first" and "second"`, where the count matches
+  the names. Anything else on the line, such as a negation, a condition or an
+  unmatched extra name, means no inference: a missed companion is preferred to an
   invented one. Lines are read once, lines over 160 characters are skipped, and
   inference stops after 64 matches with a fixed warning.
 - **Companion skills** are resolved one level deep, with the same invocation

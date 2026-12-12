@@ -206,7 +206,7 @@ def companion_library(root):
 
 def test_d01_d04_inferred_companions_report_each_status_without_descriptions(companion_library):
     root = companion_library
-    body = ('Call the Skill tool for "grilling".\n- Use the Skill tool with "domain-modeling".\n'
+    body = ('Call the Skill tool twice, for "grilling" and "domain-modeling".\n'
             '2. Invoke the `handoff` skill.\nSkill("broken")\n')
     make_skill(root, "grill-with-docs", manifest("grill-with-docs", body=body))
     result = inspect([root], "grill-with-docs")
@@ -541,6 +541,11 @@ def test_companion_status_uses_the_same_invocation_decision(root):
     "Use the `handoff` skill or skip this step.\n",
     "Then invoke the `handoff` skill, and use the `grilling` skill.\n",
     'Call the Skill tool for "handoff" and "grilling".\n',
+    'Call the Skill tool twice, for "handoff".\n',
+    'Call the Skill tool twice, for "handoff", "grilling" and "other".\n',
+    'Call the Skill tool twice, for "handoff" and "grilling" if asked.\n',
+    'Never call the Skill tool twice, for "handoff" and "grilling".\n',
+    'Call the Skill tool three times, for "handoff" and "grilling".\n',
     'Never run Skill("handoff").\n',
     "Use the 'handoff' skill.\n",
     "> Use the `handoff` skill.\n",
@@ -552,7 +557,10 @@ def test_ambiguous_and_negative_mentions_are_not_companions(root, body):
 
 
 @pytest.mark.parametrize("body, expected", [
+    ('Call the Skill tool twice, for "grilling" and "domain-modeling".\n', ["grilling", "domain-modeling"]),
+    ('- Use the Skill tool twice with "grilling" and "handoff"\n', ["grilling", "handoff"]),
     ('Call the Skill tool for "grilling".\n', ["grilling"]),
+    ('- Use the Skill tool with "domain-modeling".\n', ["domain-modeling"]),
     ('Use the Skill tool with "grilling"\n', ["grilling"]),
     ("Use the `grilling` skill.\n  - Invoke the `handoff` skill.\n", ["grilling", "handoff"]),
     ("1. Load the `grilling` skill.\n2) Run the `handoff` skill.\n", ["grilling", "handoff"]),
@@ -670,6 +678,14 @@ def test_companion_inference_is_one_pass_over_lines(root, monkeypatch):
     # Each short line is matched once; over-long lines are skipped without a regex.
     assert len(calls) == 60 and max(calls) <= inspection.MAX_INVOCATION_LINE
     assert found == ["a", "b"] * 30
+
+
+def test_two_name_lines_respect_the_inference_limit():
+    line = 'Call the Skill tool twice, for "a" and "b".\n'
+    for lines, truncated in [(32, False), (33, True), (40, True)]:
+        notes = set()
+        assert inspection.inferred_companions(line * lines, notes) == ["a", "b"] * 32
+        assert notes == ({"inference"} if truncated else set())
 
 
 @pytest.mark.parametrize("count, truncated", [(64, False), (65, True)])

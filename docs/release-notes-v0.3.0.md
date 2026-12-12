@@ -32,7 +32,8 @@ The tool never runs, installs or probes anything.
   non-boolean values or an unreadable `agents/openai.yaml`) is reported as
   `explicit_only`.
 - Companion inference reads each line once and accepts only lines that are a
-  single invocation instruction. Inference stops after 64 matches, with a
+  single invocation instruction, including
+  `Call the Skill tool twice, for "first" and "second"`. Inference stops after 64 matches, with a
   warning.
 - `inspect_skill` refuses arguments other than `name`, with one bounded error. A manual-only skill can
   be inspected by exact name, like `load_skill`; ChatGPT is told to do so only

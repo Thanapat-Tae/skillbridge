@@ -104,12 +104,15 @@ HOST_TOOLS = frozenset({
 
 # A companion is inferred only from a line that is, in its entirety, one instruction to invoke
 # one skill, optionally as a list item. Anything else on the line (a negation, a condition, a
-# second clause) means no inference: missing a companion is preferred to inventing one.
+# second clause) means no inference: missing a companion is preferred to inventing one. The
+# one two-name form is "Call the Skill tool twice, for "a" and "b"", where the count says how
+# many names follow.
 NAME = COMPANION[1:-1]
 INVOCATION_LINE = re.compile(
     r"(?:(?:[-*+]|\d{1,3}[.)])\s+)?(?:"
     rf"(?i:use|invoke|load|run|call) the `(?P<phrase>{NAME})` skill"
     rf'|(?i:use|invoke|call) the Skill tool (?:for|with) "(?P<tool>{NAME})"'
+    rf'|(?i:use|invoke|call) the Skill tool twice,? (?:for|with) "(?P<first>{NAME})" and "(?P<second>{NAME})"'
     rf"""|`?Skill\((?P<quote>["'])(?P<call>{NAME})(?P=quote)\)`?"""
     r")\.?")
 MAX_INVOCATION_LINE = 160
@@ -336,11 +339,14 @@ def inferred_companions(body: str, notes: set[str]) -> list[str]:
         if len(line) > MAX_INVOCATION_LINE:
             continue
         match = INVOCATION_LINE.fullmatch(line)
-        if match:
+        if not match:
+            continue
+        for name in (match["first"], match["second"]) if match["first"] else \
+                (match["phrase"] or match["tool"] or match["call"],):
             if len(found) == MAX_SEQUENCE:
                 notes.add("inference")
-                break
-            found.append(match["phrase"] or match["tool"] or match["call"])
+                return found
+            found.append(name)
     return found
 
 
