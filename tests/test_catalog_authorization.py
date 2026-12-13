@@ -374,11 +374,14 @@ def test_inventory_response_never_depends_on_a_replacement_directory(
 
     assert responses["small"] == responses["large"]
     structured = responses["small"]["structuredContent"]
-    if phase == "list" and restored:
+    if phase == "list" and (restored or os.name != "nt"):
         # Listing is bound to the directory already verified, so a later swap changes nothing.
+        # On POSIX its entries are also examined through that directory's descriptor, so the
+        # original, authorized object is reported even while its path is replaced.
         assert responses["small"] == baseline
     else:
-        # The verified directory is no longer at its path: its files are withheld, with a
-        # fixed warning that says nothing about the replacement.
+        # The path was replaced before the directory was opened, or, on Windows, where each
+        # entry is reopened by path, before its entries were examined. Its files are withheld,
+        # with a fixed warning that says nothing about the replacement.
         assert structured["files"] == [] and structured["truncated"] is True
         assert structured["warnings"] == ["Some supporting files could not be inspected"]

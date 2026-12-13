@@ -92,9 +92,11 @@ advisory.
   listing named: a plain directory, or a regular file with one link. Symlinks,
   junctions, hard links, reparse points, devices, pipes, hidden names and names
   `read_reference` could not address are omitted. An entry that cannot be
-  verified, for example because its directory was replaced during the walk, is
-  withheld and reported with the fixed warning "Some supporting files could not
-  be inspected".
+  verified is withheld and reported with the fixed warning "Some supporting
+  files could not be inspected". That happens when a directory is replaced
+  before it is opened and, on Windows, where each entry is reopened by path,
+  when it is replaced during its listing. On POSIX entries are examined through
+  the open descriptor, so a later replacement leaves the result unchanged.
 - **Budgets.** At most 512 entries examined (the server reads one more to learn
   that more exist), 4 path levels, 128 files, 16 companions, 32 requirements,
   and 64 items or tokens from any metadata list. The complete MCP result, as
