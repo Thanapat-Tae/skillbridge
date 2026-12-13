@@ -19,6 +19,8 @@ SAFE_ERRORS = {
     "Unauthorized path", "Skill not found", "SKILL.md not found", "Reference not found",
     "Could not access skill", "Could not access skill file", "Could not read skill file as UTF-8",
     "Could not list an authorized skill root",
+    # Windows: the opened object's final path changed length while it was being read.
+    "Could not verify opened path",
 }
 LINK_KINDS = ["symlink", *(["junction"] if os.name == "nt" else [])]
 
