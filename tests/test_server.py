@@ -79,7 +79,7 @@ def test_stdio_tool_contract_and_retrieval(library):
 
     async def checks(session):
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}
-        assert set(tools) == {"load_skill", "read_reference", "list_skills"}
+        assert set(tools) == {"load_skill", "read_reference", "list_skills", "inspect_skill"}
         assert tools["list_skills"].annotations.readOnlyHint is True
         assert tools["list_skills"].inputSchema["properties"] == {}
         assert "conversation or task" in tools["list_skills"].description
@@ -306,6 +306,81 @@ def test_list_skills_extracts_metadata_in_name_order_with_root_precedence(tmp_pa
     run_client([first, second], checks)
 
 
+def test_list_skills_isolates_invalid_yaml_escapes_to_their_skill(tmp_path):
+    # PyYAML raises ValueError, not YAMLError, for an escape beyond U+10FFFF. It used to fail
+    # the whole catalog with the raw parser message.
+    root = tmp_path.resolve() / "skills"
+    write_manifest(root, "alpha", "---\nname: alpha\ndescription: First\n---\n")
+    write_manifest(root, "bad-escape", '---\nname: bad-escape\ndescription: "\\U00110000"\n---\n')
+    write_manifest(root, "zeta", "---\nname: zeta\ndescription: \"\\U0010FFFF ok\"\n---\n")
+
+    async def checks(session):
+        result = await session.call_tool("list_skills", {})
+        assert not result.isError
+        assert "chr()" not in str(result.structuredContent)
+        assert result.structuredContent == {
+            "skills": [
+                {"name": "alpha", "description": "First"},
+                {"name": "zeta", "description": "\U0010FFFF ok"},
+            ],
+            "errors": [{"name": "bad-escape", "error": "Malformed frontmatter"}],
+        }
+
+    run_client([root], checks)
+
+
+def test_list_skills_isolates_unencodable_unicode_and_keeps_valid_unicode(tmp_path):
+    # YAML escapes can produce lone surrogates, which made the whole response unserializable.
+    root = tmp_path.resolve() / "skills"
+    write_manifest(root, "lone", '---\nname: lone\ndescription: "bad \\uD800 here"\n---\n')
+    write_manifest(root, "paired", '---\nname: paired\ndescription: "\\uD83D\\uDE00"\n---\n')
+    write_manifest(root, "literal", "---\nname: literal\ndescription: Caf\u00e9 \U0001F600 \u4e2d\n---\n")
+    write_manifest(root, "escaped", '---\nname: escaped\ndescription: "\\U0001F600 \\u00e9"\n---\n')
+
+    async def checks(session):
+        result = await session.call_tool("list_skills", {})
+        assert not result.isError
+        assert result.structuredContent == {
+            "skills": [
+                {"name": "escaped", "description": "\U0001F600 \u00e9"},
+                {"name": "literal", "description": "Caf\u00e9 \U0001F600 \u4e2d"},
+            ],
+            "errors": [
+                {"name": "lone", "error": "Malformed frontmatter"},
+                {"name": "paired", "error": "Malformed frontmatter"},
+            ],
+        }
+        inspected = await session.call_tool("inspect_skill", {"name": "lone"})
+        assert inspected.structuredContent["warnings"] == ["Invalid skill metadata: Malformed frontmatter"]
+
+    run_client([root], checks)
+
+
+def test_validation_errors_are_bounded_for_every_tool(library):
+    huge = "k" * 200_000
+
+    async def checks(session):
+        for arguments in [
+            {"name": "example", **{f"k{index}": index for index in range(5000)}},
+            {"name": "example", huge: 1},
+            {"name": ["a" * 1000] * 200, "extra": huge},
+        ]:
+            result = await session.call_tool("inspect_skill", arguments)
+            assert result.isError and len(result.content[0].text) < 1024
+            assert "Extra inputs are not permitted" in result.content[0].text
+        for tool, arguments in [
+            ("load_skill", {"name": [huge] * 50}),
+            ("read_reference", {"name": {huge: huge}, "path": [huge]}),
+            ("inspect_skill", {"name": [huge] * 50}),
+        ]:
+            result = await session.call_tool(tool, arguments)
+            assert result.isError and len(result.content[0].text) < 1024
+        # Legacy tools still ignore unknown arguments.
+        assert not (await session.call_tool("load_skill", {"name": "example", huge: 1})).isError
+
+    run_client(library, checks)
+
+
 def test_list_skills_reports_metadata_errors_without_falling_back(tmp_path):
     tmp_path = tmp_path.resolve()
     first, second = tmp_path / "first", tmp_path / "second"
@@ -492,3 +567,87 @@ def test_initialization_describes_explicit_manual_only_requests(tmp_path):
             "mentioned is not a request. Never select a manual-only skill automatically.",
         ),
     )
+
+
+def test_stdio_exposes_exactly_four_read_only_tools_including_inspect_skill(library):
+    first, second, _ = library
+
+    async def checks(session):
+        tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+        assert set(tools) == {"load_skill", "read_reference", "list_skills", "inspect_skill"}
+        assert all(tool.annotations.readOnlyHint is True for tool in tools.values())
+        inspect = tools["inspect_skill"]
+        schema = inspect.inputSchema
+        assert schema["type"] == "object" and schema["required"] == ["name"]
+        assert schema["additionalProperties"] is False
+        assert set(schema["properties"]) == {"name"}
+        assert {key: schema["properties"]["name"][key] for key in ("type", "pattern")} == {
+            "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$",
+        }
+        # The three legacy tools keep their contracts, including ignoring unknown arguments.
+        assert "additionalProperties" not in tools["load_skill"].inputSchema
+        await expect_text(session, "load_skill", {"name": "example", "path": "x"},
+                          "# Synthetic skill\r\n\r\nKeep this newline.\r\n")
+        assert "without executing anything" in inspect.description
+        assert set(inspect.outputSchema["properties"]) == {
+            "name", "invocation", "files", "companions", "requirements", "truncated", "warnings",
+        }
+        result = await session.call_tool("inspect_skill", {"name": "example"})
+        assert not result.isError, result.content
+        assert result.structuredContent["files"] == [
+            {"path": "docs/guide.txt", "kind": "other", "size_bytes": 16, "within_read_limit": True},
+        ]
+        await expect_error(session, "inspect_skill", {"name": "missing"}, "Skill not found")
+        # Unknown and malformed arguments are rejected; the advertised pattern is enforced by
+        # the same check load_skill uses, including a final newline that $ would allow.
+        for arguments, message in [
+            ({"name": "example", "path": "docs/guide.txt"}, "Extra inputs are not permitted"),
+            ({"name": "example", "recursive": True}, "Extra inputs are not permitted"),
+            ({"name": "Example"}, "Invalid skill name"),
+            ({"name": "../outside"}, "Invalid skill name"),
+            ({"name": "example\n"}, "Invalid skill name"),
+            ({}, "Field required"),
+            ({"name": 7}, "Input should be a valid string"),
+        ]:
+            await expect_error(session, "inspect_skill", arguments, message)
+
+    run_client([first, second], checks)
+
+
+def test_stdio_inspect_skill_response_fits_64_kib_on_the_wire(tmp_path):
+    """The complete JSON-RPC response, as sent, stays within the 64 KiB budget."""
+    import json
+
+    root = tmp_path.resolve() / "skills"
+    references = root / "wide" / "references"
+    references.mkdir(parents=True)
+    (root / "wide" / "SKILL.md").write_bytes(b"---\nname: wide\ndescription: Wide\n---\n")
+    wide = "\u00e9" * 90
+    for index in range(128):
+        (references / f"{wide}{index:03d}.md").write_bytes(b"x")
+    environment = {**os.environ, "SKILLBRIDGE_ROOTS": str(root),
+                   "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
+    process = subprocess.Popen([sys.executable, "-m", "skillbridge"], stdin=subprocess.PIPE,
+                               stdout=subprocess.PIPE, env=environment)
+    try:
+        def send(message):
+            process.stdin.write(json.dumps(message).encode() + b"\n")
+            process.stdin.flush()
+
+        send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {},
+            "clientInfo": {"name": "test", "version": "0"}}})
+        process.stdout.readline()
+        send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        send({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+              "params": {"name": "inspect_skill", "arguments": {"name": "wide"}}})
+        line = process.stdout.readline()
+    finally:
+        process.kill()
+        process.wait()
+    response = json.loads(line)["result"]
+    assert len(json.dumps(response, ensure_ascii=False, separators=(",", ":")).encode()) <= 64 * 1024
+    assert len(line) <= 64 * 1024 + 64, len(line)
+    structured = response["structuredContent"]
+    assert 0 < len(structured["files"]) < 128 and structured["truncated"] is True
+    assert structured["warnings"] == ["Result exceeds 64 KiB; files were omitted"]

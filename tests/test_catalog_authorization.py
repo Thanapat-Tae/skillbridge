@@ -208,3 +208,180 @@ def test_cased_directory_in_earlier_root_is_skipped_for_load_and_catalog(two_roo
     assert listing["structuredContent"] == {
         "skills": [{"name": "foo", "description": "Second root"}], "errors": [],
     }
+
+
+# inspect_skill: enumeration must never authorize a name (plan v0.3.0, section 11) --------
+
+CANARY = "OUTSIDE-CANARY"
+
+
+def inject_at_directory(monkeypatch, index, phase, before, after=None):
+    """Around the `index`-th directory the inventory opens: run `before` just before it is
+    opened ("open") or just after, before it is listed ("list"), and `after` once that step
+    has happened."""
+    from skillbridge import library
+
+    calls, fired = [0], []
+    real_init, real_entries = library.VerifiedDirectory.__init__, library.VerifiedDirectory.entries
+
+    def around(step):
+        fired.append(True)
+        before()
+        try:
+            return step()
+        finally:
+            if after:
+                after()
+
+    def init(self, *args, **kwargs):
+        calls[0] += 1
+        self._injected = calls[0] == index
+        if self._injected and phase == "open":
+            return around(lambda: real_init(self, *args, **kwargs))
+        return real_init(self, *args, **kwargs)
+
+    def entries(self):
+        if getattr(self, "_injected", False) and phase == "list":
+            self._injected = False
+            listing = real_entries(self)
+            # Start the listing while the swap is in place, so it really reads during it.
+            first = around(lambda: next(listing, None))
+
+            def resumed():
+                try:
+                    if first is not None:
+                        yield first
+                    yield from listing
+                finally:
+                    listing.close()
+
+            return resumed()
+        return real_entries(self)
+
+    monkeypatch.setattr(library.VerifiedDirectory, "__init__", init)
+    monkeypatch.setattr(library.VerifiedDirectory, "entries", entries)
+    return fired
+
+
+@pytest.fixture
+def inspected_homes(tmp_path):
+    """`target` has one subdirectory; the attacker tree has the same shape and canary names."""
+    tmp_path = tmp_path.resolve()
+    home, evil = tmp_path / "home", tmp_path / "evil"
+    write_skill(home / "skills", "target", manifest("target"))
+    (home / "skills" / "target" / "references").mkdir()
+    (home / "skills" / "target" / "references" / "legit.md").write_bytes(b"legit")
+    write_skill(evil / "skills", "target", manifest("target", SECRET))
+    (evil / "skills" / "target" / f"{CANARY}.txt").write_bytes(b"x" * 4242)
+    (evil / "skills" / "target" / "references").mkdir()
+    (evil / "skills" / "target" / "references" / f"{CANARY}.md").write_bytes(b"y" * 4343)
+    return tmp_path, home, evil
+
+
+@pytest.mark.parametrize("kind", LINK_KINDS)
+@pytest.mark.parametrize("swapped", ["root", "skill", "references"])
+@pytest.mark.parametrize("restored", [False, True], ids=["stays-swapped", "restored-after-open"])
+def test_inventory_swap_during_enumeration_never_discloses_outside_names(
+    inspected_homes, monkeypatch, kind, swapped, restored,
+):
+    tmp_path, home, evil = inspected_homes
+    require_link(kind, evil, tmp_path / "probe")
+    relative = {"root": Path("skills"), "skill": Path("skills/target"),
+                "references": Path("skills/target/references")}[swapped]
+    replaced, target = home / relative, evil / relative
+    parked = replaced.with_name(replaced.name + "-parked")
+
+    def swap_in():
+        replaced.rename(parked)
+        link_directory(kind, target, replaced)
+
+    def swap_out():
+        unlink_directory(replaced)
+        parked.rename(replaced)
+
+    # The skill directory is opened first, its only subdirectory second.
+    index = 2 if swapped == "references" else 1
+    fired = inject_at_directory(monkeypatch, index, "list", swap_in, swap_out if restored else None)
+    [result] = session_call([home / "skills"], ("inspect_skill", {"name": "target"}))
+
+    assert fired, "the inventory never listed the swapped directory"
+    flattened = json.dumps(result)
+    assert CANARY not in flattened and SECRET not in flattened
+    assert "4242" not in flattened and "4343" not in flattened
+    assert str(evil) not in flattened and str(tmp_path) not in flattened
+    files = (result.get("structuredContent") or {}).get("files", [])
+    assert {entry["path"] for entry in files} <= {"references/legit.md"}, result
+
+
+@pytest.mark.parametrize("kind", LINK_KINDS)
+def test_cased_link_in_earlier_root_blocks_inspection(two_roots, case_insensitive_lookup, kind):
+    tmp_path, first, second, outside = two_roots
+    require_link(kind, outside / "private", tmp_path / "probe")
+    link_directory(kind, outside / "private", first / "Foo")
+
+    [inspected] = session_call([first, second], ("inspect_skill", {"name": "foo"}))
+
+    assert inspected["isError"] and "Unauthorized path" in inspected["content"][0]["text"]
+    assert SECRET not in json.dumps(inspected) and str(tmp_path) not in json.dumps(inspected)
+
+
+@pytest.mark.parametrize("kind", LINK_KINDS)
+@pytest.mark.parametrize("phase", ["open", "list"])
+@pytest.mark.parametrize("restored", [False, True], ids=["stays-swapped", "restored"])
+def test_inventory_response_never_depends_on_a_replacement_directory(
+    tmp_path, monkeypatch, kind, phase, restored,
+):
+    """The whole response must be the same whatever the replacement holds (review finding 1:
+    520 outside entries used to flip the 512-entry warning)."""
+    tmp_path = tmp_path.resolve()
+    require_link(kind, tmp_path, tmp_path / "probe")
+    root = tmp_path / "skills"
+    write_skill(root, "target", manifest("target"))
+    references = root / "target" / "references"
+    references.mkdir()
+    (references / "legit.md").write_bytes(b"ok")
+    [baseline] = session_call([root], ("inspect_skill", {"name": "target"}))
+    assert baseline["structuredContent"]["files"] == [
+        {"path": "references/legit.md", "kind": "reference", "size_bytes": 2, "within_read_limit": True},
+    ] and not baseline["structuredContent"]["truncated"]
+
+    responses = {}
+    for size, hidden in (("small", 0), ("large", 518)):
+        outside = tmp_path / f"outside-{size}"
+        outside.mkdir()
+        for index in range(2):
+            (outside / f"{CANARY}-{index}.md").write_bytes(b"z" * 4242)
+        for index in range(hidden):
+            (outside / f".hidden-{index:03d}").write_bytes(b"")
+        parked = references.with_name("references-parked")
+
+        def swap_in():
+            references.rename(parked)
+            link_directory(kind, outside, references)
+
+        def swap_out():
+            unlink_directory(references)
+            parked.rename(references)
+
+        with monkeypatch.context() as patch:
+            fired = inject_at_directory(patch, 2, phase, swap_in, swap_out if restored else None)
+            [responses[size]] = session_call([root], ("inspect_skill", {"name": "target"}))
+        assert fired, "the inventory never reached the replaced directory"
+        if not restored:
+            swap_out()
+        flattened = json.dumps(responses[size])
+        assert CANARY not in flattened and "4242" not in flattened and str(tmp_path) not in flattened
+
+    assert responses["small"] == responses["large"]
+    structured = responses["small"]["structuredContent"]
+    if phase == "list" and (restored or os.name != "nt"):
+        # Listing is bound to the directory already verified, so a later swap changes nothing.
+        # On POSIX its entries are also examined through that directory's descriptor, so the
+        # original, authorized object is reported even while its path is replaced.
+        assert responses["small"] == baseline
+    else:
+        # The path was replaced before the directory was opened, or, on Windows, where each
+        # entry is reopened by path, before its entries were examined. Its files are withheld,
+        # with a fixed warning that says nothing about the replacement.
+        assert structured["files"] == [] and structured["truncated"] is True
+        assert structured["warnings"] == ["Some supporting files could not be inspected"]

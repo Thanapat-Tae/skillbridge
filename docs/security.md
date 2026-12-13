@@ -73,6 +73,80 @@ when ChatGPT uses it. Keep passwords, credentials, and personal data out of
 skill files. Only authorize skills you trust. A malicious skill can steer
 ChatGPT's answers through its instructions.
 
+## Skill inspection
+
+`inspect_skill(name)` discloses metadata, so it follows the same authorization as
+`load_skill`: the skill is resolved through the configured roots, with the same
+precedence and errors. It never lists catalogs or other skills. Like
+`load_skill`, it works for a manual-only skill named exactly; ChatGPT is told to
+inspect one only after an explicit request by exact name. That instruction is
+advisory.
+
+- **Supporting files.** The server walks the skill folder without following
+  links and without reading contents. Each directory is opened and verified
+  first: no link or reparse point, at exactly its expected path, and, below the
+  skill folder, the very object its parent listed. It is then listed through
+  that open handle (Windows) or descriptor (POSIX), so replacing its path
+  afterwards cannot add entries or change what is counted. Before a path or
+  size is reported, the entry is opened by itself and must be the object the
+  listing named: a plain directory, or a regular file with one link. Symlinks,
+  junctions, hard links, reparse points, devices, pipes, hidden names and names
+  `read_reference` could not address are omitted. An entry that cannot be
+  verified is withheld and reported with the fixed warning "Some supporting
+  files could not be inspected". That happens when a directory is replaced
+  before it is opened and, on Windows, where each entry is reopened by path,
+  when it is replaced during its listing. On POSIX entries are examined through
+  the open descriptor, so a later replacement leaves the result unchanged.
+- **Budgets.** At most 512 entries examined (the server reads one more to learn
+  that more exist), 4 path levels, 128 files, 16 companions, 32 requirements,
+  and 64 items or tokens from any metadata list. The complete MCP result, as
+  serialized, including its structured content and the text copy of it, stays
+  within 64 KiB; trailing files are dropped to fit. Every budget that is reached
+  marks the result `truncated`, with a fixed warning.
+- **Metadata.** Frontmatter and `agents/openai.yaml` are parsed as YAML nodes,
+  without constructing values or expanding aliases, and are read only at fixed
+  keys. A value that a YAML alias refers to is ignored wherever it appears, so an
+  alias cannot copy an unrelated setting into an extracted field. Only complete
+  identifiers that match narrow patterns are returned: skill names, runtime and
+  CLI names, MCP server names, agent names and recognized host tool names.
+  Malformed YAML produces a fixed warning, never parser text. URLs, headers,
+  environment values, command arguments and descriptions are never returned,
+  and nothing outside those keys is.
+- **Inferred requirements** come only from the first word of command lines in
+  code, for a fixed set of well-known runtimes and CLIs, and from quoted
+  `subagent_type` values. They are hints, not evidence that a tool is installed
+  or authorized.
+- **Inferred companions** come only from a line that consists entirely of one
+  invocation of one skill, optionally as a list item and with a final period:
+  ``Use the `name` skill`` (or `invoke`, `load`, `run`, `call`),
+  `Call the Skill tool for "name"` (or `use`, `invoke`; `with`), or
+  `Skill("name")`. The one two-name form is
+  `Call the Skill tool twice, for "first" and "second"`, where the count matches
+  the names. Anything else on the line, such as a negation, a condition or an
+  unmatched extra name, means no inference: a missed companion is preferred to an
+  invented one. Lines are read once, lines over 160 characters are skipped, and
+  inference stops after 64 matches with a fixed warning.
+- **Companion skills** are resolved one level deep, with the same invocation
+  decision as direct inspection. Only their status is returned: `available`,
+  `explicit_only`, `missing`, `invalid` or `unknown` (for a location that is
+  unsafe or unreadable). Nothing from a companion's frontmatter or body is
+  returned.
+- **Invocation policy** never weakens an explicit-only restriction. The result
+  is `explicit_only` when `agents/openai.yaml` disagrees with the frontmatter,
+  and also when a policy cannot be read with certainty: a value reached through
+  a YAML alias or merge key, a duplicate key, a value that is not plainly `true`
+  or `false`, or an `agents/openai.yaml` that cannot be read. Frontmatter with a
+  top-level merge key is rejected as `Frontmatter merge keys are not supported`,
+  in `list_skills` too, because a merge key could carry
+  `disable-model-invocation` where the server does not look.
+- **Arguments.** The input schema advertises the skill-name pattern and refuses
+  any other argument with a single fixed error, so an argument error stays small
+  however many or how large the arguments are.
+
+Inspection never runs, installs or probes anything, and it never treats skill
+content as permission to do so. Execution, where available, belongs to separate
+tools with their own permission boundaries.
+
 ## Credentials
 
 Keep the runtime API key in a password manager and pass it through

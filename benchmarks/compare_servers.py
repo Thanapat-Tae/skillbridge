@@ -6,6 +6,10 @@ compares every JSON-RPC result exactly. Exits non-zero on any difference.
 
     python benchmarks/compare_servers.py --a baseline/src --b src --expect-a 1f718bf
 
+--allow-added-tool permits exactly one named tool that only B lists; every other tools/list
+entry and every legacy call must still match exactly. For inspect_skill, B also inspects every
+name: each result is checked for leaks, and its errors must match load_skill's.
+
 Each tree is identified by git commit and a digest of its files; identical trees are refused.
 """
 
@@ -100,12 +104,45 @@ def transcript(src: Path, roots: list[Path], names: list[str], paths: list[str])
     return results
 
 
+def without_tool(response: dict, name: str) -> tuple[dict, list[dict]]:
+    """The tools/list response minus `name`, and the removed entries."""
+    kept = [tool for tool in response["tools"] if tool["name"] != name]
+    removed = [tool for tool in response["tools"] if tool["name"] == name]
+    return {**response, "tools": kept}, removed
+
+
+def inspections(src: Path, roots: list[Path], names: list[str]) -> list:
+    server = Server(src, Path(os.pathsep.join(map(str, roots))))
+    server.initialize()
+    results = [[name, server.request("tools/call", {"name": tool, "arguments": {"name": name}})]
+               for name in names for tool in ("inspect_skill", "load_skill")]
+    server.close()
+    return results
+
+
+def inspection_problems(results: list, base: Path) -> list[str]:
+    problems = []
+    machine_path = json.dumps(str(base))[1:-1]
+    for (name, inspected), (_, loaded) in zip(results[::2], results[1::2]):
+        dumped = json.dumps(inspected)
+        if "Private fixture" in dumped or machine_path in dumped:
+            problems.append(f"inspect_skill({name!r}) leaked: {dumped[:200]}")
+        if bool(inspected.get("isError")) != bool(loaded.get("isError")):
+            problems.append(f"inspect_skill({name!r}) and load_skill disagree on success")
+        elif inspected.get("isError"):
+            message = inspected["content"][0]["text"].replace("inspect_skill", "load_skill")
+            if message != loaded["content"][0]["text"]:
+                problems.append(f"inspect_skill({name!r}) error differs: {message}")
+    return problems
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--a", type=Path, required=True)
     parser.add_argument("--b", type=Path, required=True)
     parser.add_argument("--expect-a", help="abort unless A is at this commit")
     parser.add_argument("--expect-b", help="abort unless B is at this commit")
+    parser.add_argument("--allow-added-tool", help="a tool that only B may list, e.g. inspect_skill")
     args = parser.parse_args()
     a_source, b_source = provenance(args.a.resolve()), provenance(args.b.resolve())
     expect_commit("--a", a_source, args.expect_a)
@@ -120,6 +157,18 @@ def main():
         roots, names, paths = build(base)
         a = transcript(args.a.resolve(), roots, names, paths)
         b = transcript(args.b.resolve(), roots, names, paths)
+        problems = []
+        if args.allow_added_tool:
+            b[0][2], added = without_tool(b[0][2], args.allow_added_tool)
+            _, already = without_tool(a[0][2], args.allow_added_tool)
+            if len(added) != 1 or already:
+                problems.append(f"{args.allow_added_tool} must be listed once by B and never by A")
+            elif added[0].get("annotations", {}).get("readOnlyHint") is not True:
+                problems.append(f"{args.allow_added_tool} is not annotated readOnlyHint: true")
+            if args.allow_added_tool == "inspect_skill":
+                checked = inspections(args.b.resolve(), roots, names)
+                problems += inspection_problems(checked, base)
+                print(f"{len(checked) // 2} inspect_skill responses checked against load_skill")
     finally:
         shutil.rmtree(base, ignore_errors=True)
     differences = [(x, y) for x, y in zip(a, b) if x != y]
@@ -128,7 +177,9 @@ def main():
     print(f"{len(a)} responses compared, {len(differences)} differences, {len(leaks)} leaks")
     for x, y in differences[:20]:
         print(json.dumps(x)[:300], "\n  vs", json.dumps(y[2])[:300])
-    sys.exit(1 if differences or leaks else 0)
+    for problem in problems:
+        print(problem)
+    sys.exit(1 if differences or leaks or problems else 0)
 
 
 if __name__ == "__main__":

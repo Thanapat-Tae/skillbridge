@@ -4,11 +4,16 @@ from dataclasses import dataclass
 from io import StringIO
 import os
 from pathlib import Path
+import re
 
 import yaml
 from yaml.nodes import MappingNode, ScalarNode
 
 from .library import SKILL_NAME, SkillError, find_skill, read_text, resolve_plain_path, skill_file
+
+
+# YAML escapes can produce lone surrogates, which no JSON response can carry.
+SURROGATE = re.compile("[\ud800-\udfff]")
 
 
 @dataclass
@@ -30,6 +35,12 @@ class SkillCatalog:
 
 
 def frontmatter_metadata(name: str, text: str) -> tuple[SkillMetadata, bool]:
+    header, _ = split_frontmatter(text)
+    return document_metadata(name, compose_frontmatter(header))
+
+
+def split_frontmatter(text: str) -> tuple[str, str]:
+    """Return the frontmatter header and the body that follows it, newlines normalized."""
     lines = StringIO(text, newline=None)
     if lines.readline().removeprefix("\ufeff").rstrip("\n") != "---":
         raise SkillError("Missing frontmatter")
@@ -41,18 +52,28 @@ def frontmatter_metadata(name: str, text: str) -> tuple[SkillMetadata, bool]:
         header.append(line)
     else:
         raise SkillError("Unterminated frontmatter")
+    return "".join(header), lines.read()
 
+
+def compose_frontmatter(header: str, loader: type[yaml.SafeLoader] = yaml.SafeLoader) -> MappingNode:
+    """Compose the header as YAML nodes; no value is constructed and aliases are not expanded."""
     try:
-        document = yaml.compose("".join(header), Loader=yaml.SafeLoader)
-    except (yaml.YAMLError, RecursionError):
+        document = yaml.compose(header, Loader=loader)
+    except (yaml.YAMLError, RecursionError, ValueError):  # ValueError: escapes past U+10FFFF.
         raise SkillError("Malformed frontmatter") from None
     if document is None:
         raise SkillError("Missing frontmatter metadata")
     if not isinstance(document, MappingNode) or document.tag != "tag:yaml.org,2002:map":
         raise SkillError("Frontmatter must be a YAML mapping")
+    return document
 
+
+def document_metadata(name: str, document: MappingNode) -> tuple[SkillMetadata, bool]:
     fields: dict[str, str] = {}
     for key, value in document.value:
+        # A merge key could carry disable-model-invocation where this reader cannot see it.
+        if key.tag == "tag:yaml.org,2002:merge":
+            raise SkillError("Frontmatter merge keys are not supported")
         if not isinstance(key, ScalarNode) or key.value not in (
             "name", "description", "disable-model-invocation",
         ):
@@ -75,6 +96,8 @@ def frontmatter_metadata(name: str, text: str) -> tuple[SkillMetadata, bool]:
             or not value.value.strip()
         ):
             raise SkillError(f"Frontmatter {field} must be a non-empty string")
+        elif SURROGATE.search(value.value):
+            raise SkillError("Malformed frontmatter")
         fields[field] = value.value
 
     for field in ("name", "description"):

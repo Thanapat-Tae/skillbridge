@@ -1,6 +1,7 @@
-# SkillBridge Proposal v1.1
+# SkillBridge Proposal v1.2
 
-**Status:** Approved MVP scope
+**Status:** Approved scope. v1.2 adds the read-only `inspect_skill(name)` tool to the
+v1.1 MVP; the three original tools are unchanged.
 
 **Purpose:** Let Tae use existing skills in ordinary ChatGPT conversations, with explicit selection or selection by ChatGPT.
 
@@ -24,7 +25,7 @@ compatibility still need to be checked in a connected proof of concept.
 
 ## MVP behavior
 
-The MCP server exposes exactly three read-only tools:
+The MCP server exposes exactly four read-only tools:
 
 - `list_skills()` returns skill names and descriptions from YAML frontmatter in
   `SKILL.md`. The `name` must exactly match the skill directory and the
@@ -34,6 +35,15 @@ The MCP server exposes exactly three read-only tools:
 - `load_skill(name)` reads the exact skill's `SKILL.md`.
 - `read_reference(name, path)` reads a supporting file at a relative path inside
   that skill directory.
+- `inspect_skill(name)` describes one selected skill without returning file
+  contents: its invocation setting; a bounded inventory of supporting files
+  (relative path, kind, size and whether the size fits the read limit); the
+  status of companion skills it references (`available`, `explicit_only`,
+  `missing`, `invalid` or `unknown`), resolved one level deep with the normal
+  root precedence; and runtime, CLI, MCP, agent and host-tool requirements,
+  each marked `declared` (from recognized metadata) or `inferred` (from
+  recognized instruction patterns). A declared requirement is not proof that
+  it is available, and a companion's status is not permission to load it.
 
 Configured roots are checked in order. The first matching skill directory
 wins, and listings contain at most one entry per name. Missing or malformed
@@ -46,15 +56,22 @@ paths, enforces containment after resolution, and rejects links, junctions and
 other reparse points. Unsafe directories are excluded from listings. File
 contents outside the authorized roots must never be returned or logged.
 
+Inspection runs only on request, never during catalog scans. Every file it
+reports is verified as a regular, single-link file inside the skill before its
+name or size is returned; hidden, linked and otherwise ineligible entries are
+omitted. Traversal (512 entries, depth 4), result (128 files, 16 companions,
+32 requirements, 64 KiB) and parsing budgets bound each call, and a partial
+result says it was truncated.
+
 ## Setup
 
 Authorize the intended directories and configure them as the server's roots.
-A connected plugin can expose all three tools. A custom instruction can teach
+A connected plugin can expose all four tools. A custom instruction can teach
 ChatGPT the invocation conventions and how to use each tool.
 
 ## Acceptance
 
-First verify locally that MCP stdio exposes exactly three read-only tools and
+First verify locally that MCP stdio exposes exactly four read-only tools and
 that the catalog preserves metadata, root precedence and the authorized-path
 boundaries.
 
@@ -77,4 +94,7 @@ tool calls and does not count manually supplied instructions.
 - Server-side skill selection, AI models, embeddings, rankings or search.
 - Skill execution, editing, installation, synchronization or compatibility
   layers.
+- Runtime availability probing, MCP proxying, dependency installation,
+  recursive dependency graphs, chunked or binary file transfer and persistent
+  caching.
 - Tunnel configuration, plugin registration and account setup in this change.
