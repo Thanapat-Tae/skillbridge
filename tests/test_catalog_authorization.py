@@ -461,3 +461,172 @@ def test_policy_absent_vs_unusable(tmp_path, monkeypatch, kind):
     assert inspection["structuredContent"]["invocation"] == (
         "automatic" if allowed else "explicit_only"
     )
+
+
+@pytest.mark.parametrize("empty_agents", [False, True])
+def test_missing_policy_rechecks_exact_child(tmp_path, monkeypatch, empty_agents):
+    from skillbridge import library
+
+    skill = tmp_path.resolve()
+    agents = skill / "agents"
+    if empty_agents:
+        agents.mkdir()
+    verified = []
+    original = library._confirm_policy_absence
+
+    def track(path):
+        verified.append(path)
+        return original(path)
+
+    monkeypatch.setattr(library, "_confirm_policy_absence", track)
+    assert library.policy_file(skill) is None
+    assert verified == [agents / "openai.yaml" if empty_agents else agents]
+
+
+@pytest.mark.parametrize("kind", LINK_KINDS)
+@pytest.mark.parametrize("leaf", [False, True])
+def test_missing_policy_rejects_swap_during_parent_recheck(tmp_path, monkeypatch, kind, leaf):
+    from skillbridge import library
+
+    root = tmp_path.resolve()
+    skill, outside = root / "demo", root / "other"
+    skill.mkdir()
+    outside.mkdir()
+    parent = skill / "agents" if leaf else skill
+    if leaf:
+        parent.mkdir()
+    require_link(kind, outside, root / "probe")
+    original = library.is_link
+
+    def swap_after_miss(path):
+        try:
+            return original(path)
+        except FileNotFoundError:
+            if path.parent == parent and not (root / "saved").exists():
+                parent.rename(root / "saved")
+                link_directory(kind, outside, parent)
+            raise
+
+    monkeypatch.setattr(library, "is_link", swap_after_miss)
+    with pytest.raises(library.SkillError):
+        library.policy_file(skill)
+    assert (root / "saved").exists()
+
+
+def test_missing_policy_rejects_disappearing_skill(tmp_path):
+    from skillbridge import library
+
+    with pytest.raises(library.SkillError):
+        library.policy_file(tmp_path.resolve() / "gone")
+
+
+@pytest.mark.parametrize("leaf", [False, True])
+@pytest.mark.parametrize("kind", ["restricted", "invalid", "dangling"])
+def test_policy_parent_restored_after_transient_miss(tmp_path, monkeypatch, leaf, kind):
+    from skillbridge import library
+
+    root = tmp_path.resolve()
+    write_skill(root, "demo", manifest("demo"))
+    skill = root / "demo"
+    agents = skill / "agents"
+    child = agents / "openai.yaml" if leaf else agents
+    parent = child.parent
+    if leaf:
+        agents.mkdir()
+    if kind == "restricted":
+        agents.mkdir(exist_ok=True)
+        (agents / "openai.yaml").write_text("policy: {allow_implicit_invocation: false}")
+    elif kind == "invalid":
+        if leaf:
+            child.mkdir()
+        else:
+            child.write_text("not a directory")
+    else:
+        create_link_or_skip("symlink", lambda s, d: d.symlink_to(s, target_is_directory=not leaf),
+                            root / "missing", child)
+
+    original = library.is_link
+    fired = []
+
+    def transient(path):
+        if path == child and not fired:
+            fired.append(True)
+            parent.rename(root / "parked")
+            try:
+                return original(path)
+            finally:
+                (root / "parked").rename(parent)
+        return original(path)
+
+    monkeypatch.setattr(library, "is_link", transient)
+    [listing] = session_call([root], ("list_skills", {"compact": True}))
+    assert fired
+    assert listing["structuredContent"] == {"skills": [], "errors": []}
+
+
+@pytest.mark.parametrize("leaf", [False, True])
+def test_policy_appearing_after_miss_blocks_automatic_use(tmp_path, monkeypatch, leaf):
+    from skillbridge import library
+
+    skill = tmp_path.resolve()
+    agents = skill / "agents"
+    if leaf:
+        agents.mkdir()
+    original = library.is_link
+
+    def appear(path):
+        try:
+            return original(path)
+        except FileNotFoundError:
+            agents.mkdir(exist_ok=True)
+            (agents / "openai.yaml").write_text("policy: {allow_implicit_invocation: false}")
+            raise
+
+    monkeypatch.setattr(library, "is_link", appear)
+    with pytest.raises(library.SkillError):
+        library.policy_file(skill)
+    assert (agents / "openai.yaml").exists()
+
+
+@pytest.mark.skipif(not (hasattr(os, "O_PATH") or hasattr(os, "O_SEARCH")),
+                    reason="Requires a search-only directory descriptor")
+def test_policy_in_search_only_directory(tmp_path):
+    from skillbridge import library
+
+    skill = tmp_path.resolve()
+    agents = skill / "agents"
+    agents.mkdir()
+    agents.chmod(0o100)
+    try:
+        assert library.policy_file(skill) is None
+    finally:
+        agents.chmod(0o700)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows delete sharing")
+@pytest.mark.parametrize("leaf", [False, True])
+def test_windows_parent_pinned_during_absence_confirmation(tmp_path, monkeypatch, leaf):
+    from skillbridge import library
+
+    skill = tmp_path.resolve() / "demo"
+    skill.mkdir()
+    parent = skill / "agents" if leaf else skill
+    if leaf:
+        parent.mkdir()
+    child = parent / ("openai.yaml" if leaf else "agents")
+    parked = tmp_path.resolve() / "parked"
+    original = library.file_attributes
+    attempts = []
+
+    def try_rename(path):
+        if path == library.extended_path(child):
+            attempts.append(path)
+            with pytest.raises(PermissionError) as denied:
+                parent.rename(parked)
+            assert denied.value.winerror == 32
+        return original(path)
+
+    monkeypatch.setattr(library, "file_attributes", try_rename)
+    assert library.policy_file(skill) is None
+    assert attempts == [library.extended_path(child)]
+    parent.rename(parked)  # Handle released after the check.
