@@ -12,8 +12,8 @@ conventions in ordinary ChatGPT chat:
 
 | Convention | ChatGPT behavior |
 |---|---|
-| `/skillbridge` | Use `list_skills()` to select relevant skills for the current conversation. |
-| `/skillbridge <task>` | Use `list_skills()` to select relevant skills for the specified task. |
+| `/skillbridge` | Use `list_skills(compact=true)` to select relevant skills for the current conversation. |
+| `/skillbridge <task>` | Use `list_skills(compact=true)` to select relevant skills for the specified task. |
 | `/skillbridge <skill-name> [task]` | Use `load_skill(name)` to apply the named skill to the supplied task or current conversation. |
 
 Give a known, exact skill name at the start of the command precedence over a task.
@@ -32,6 +32,11 @@ The MCP server exposes exactly four read-only tools:
   `description` must be a non-empty string. The response contains a `skills`
   array and a per-skill `errors` array, each ordered by name. It contains only
   metadata and error messages.
+  The optional boolean `compact` defaults to false. When true, return
+  automatic candidates only, applying the conservative invocation policy
+  to the manifest and optional agent policy file. Limit descriptions to
+  80 code points with a trailing ellipsis included when shortened.
+  This mode does not traverse the supporting-file inventory.
 - `load_skill(name)` reads the exact skill's `SKILL.md`.
 - `read_reference(name, path)` reads a supporting file at a relative path inside
   that skill directory.

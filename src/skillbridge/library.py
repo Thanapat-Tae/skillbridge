@@ -232,6 +232,29 @@ def skill_file(skill: Path, parts: tuple[str, ...], missing: str) -> Path:
     raise SkillError(missing)
 
 
+def policy_file(skill: Path) -> Path | None:
+    """Only a missing optional component counts as an absent policy."""
+    agents = skill / "agents"
+    try:
+        try:
+            path = resolve_plain_path(agents / "openai.yaml", skill, inspected=skill.parent)
+        except FileNotFoundError:
+            # A missing ancestor or a non-directory parent can also yield
+            # ENOENT on Windows. Revalidate before allowing implicit use.
+            try:
+                parent = resolve_plain_path(agents, skill, inspected=skill.parent)
+            except FileNotFoundError:
+                parent = resolve_plain_path(skill, skill, inspected=skill.parent)
+            if not parent.is_dir():
+                raise SkillError("Invalid policy directory")
+            return None
+        if not stat.S_ISREG(path.stat().st_mode):
+            raise SkillError("Invalid policy file")
+        return path
+    except (OSError, ValueError) as error:
+        raise SkillError("Could not access policy file") from error
+
+
 def read_text(file: Path, missing: str) -> str:
     try:
         return read_open_file(file)

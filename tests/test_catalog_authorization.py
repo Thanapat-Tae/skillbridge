@@ -121,7 +121,8 @@ def test_catalog_without_interference_lists_the_legitimate_skill(homes):
 @pytest.mark.parametrize("kind", LINK_KINDS)
 @pytest.mark.parametrize("swapped", ["root", "ancestor"])
 @pytest.mark.parametrize("restored", [False, True], ids=["stays-swapped", "restored-after-open"])
-def test_unauthorized_enumeration_never_contributes_names(homes, monkeypatch, kind, swapped, restored):
+@pytest.mark.parametrize("args", [{}, {"compact": True}])
+def test_unauthorized_enumeration_never_contributes_names(homes, monkeypatch, kind, swapped, restored, args):
     tmp_path, home, evil = homes
     require_link(kind, evil, tmp_path / "probe")
     root = home / "skills"
@@ -138,7 +139,7 @@ def test_unauthorized_enumeration_never_contributes_names(homes, monkeypatch, ki
 
     # The root passes the up-front inspection, then is replaced before it is enumerated.
     fired = inject_at_first_listing(monkeypatch, root, swap_in, swap_out if restored else None)
-    [result] = session_call([root], ("list_skills", {}))
+    [result] = session_call([root], ("list_skills", args))
 
     assert fired, "the root was never listed, so the replacement was never exercised"
     flattened = json.dumps(result)
@@ -385,3 +386,78 @@ def test_inventory_response_never_depends_on_a_replacement_directory(
         # with a fixed warning that says nothing about the replacement.
         assert structured["files"] == [] and structured["truncated"] is True
         assert structured["warnings"] == ["Some supporting files could not be inspected"]
+
+
+@pytest.mark.parametrize("kind", LINK_KINDS)
+def test_compact_rejects_linked_policy_directory(homes, kind):
+    base, home, evil = homes
+    root = home / "skills"
+    (evil / "openai.yaml").write_text("policy: {allow_implicit_invocation: true}\n")
+    require_link(kind, evil, base / "probe")
+    link_directory(kind, evil, root / "legit" / "agents")
+    [listing] = session_call([root], ("list_skills", {"compact": True}))
+    assert listing["structuredContent"] == {"skills": [], "errors": []}
+
+
+@pytest.mark.parametrize("kind", LINK_KINDS)
+def test_policy_lookup_rechecks_skill_after_manifest_read(tmp_path, monkeypatch, kind):
+    from skillbridge import catalog
+
+    base = tmp_path.resolve()
+    root, outside = base / "root", base / "outside"
+    outside.mkdir()
+    require_link(kind, outside, base / "probe")
+    write_skill(root, "demo", manifest("demo"))
+    skill = root / "demo"
+    (skill / "agents").mkdir()
+    (skill / "agents" / "openai.yaml").write_text("policy: {allow_implicit_invocation: false}")
+    read = catalog.read_text
+
+    def swap(path, missing):
+        text = read(path, missing)
+        skill.rename(base / "saved")
+        link_directory(kind, outside, skill)
+        return text
+
+    monkeypatch.setattr(catalog, "read_text", swap)
+    [result] = session_call([root], ("list_skills", {"compact": True}))
+    assert (base / "saved").exists()
+    assert result["structuredContent"] == {"skills": [], "errors": []}
+
+
+@pytest.mark.parametrize("kind", ["parent-file", "directory", "denied", "absent", "empty-dir",
+                                  pytest.param("fifo", marks=pytest.mark.skipif(
+                                      not hasattr(os, "mkfifo"), reason="FIFO requires POSIX"))])
+def test_policy_absent_vs_unusable(tmp_path, monkeypatch, kind):
+    from skillbridge import library
+
+    root = tmp_path.resolve()
+    write_skill(root, "demo", manifest("demo"))
+    agents = root / "demo" / "agents"
+    policy = agents / "openai.yaml"
+    if kind == "parent-file":
+        agents.write_text("invalid")
+    elif kind != "absent":
+        agents.mkdir()
+    if kind == "directory":
+        policy.mkdir()
+    elif kind == "fifo":
+        os.mkfifo(policy)
+    elif kind == "denied":
+        original = library.resolve_plain_path
+
+        def denied(path, *args, **kwargs):
+            if path == policy:
+                raise PermissionError("private fixture")
+            return original(path, *args, **kwargs)
+
+        monkeypatch.setattr(library, "resolve_plain_path", denied)
+
+    listing, inspection = session_call([root], ("list_skills", {"compact": True}),
+                                       ("inspect_skill", {"name": "demo"}))
+    allowed = kind in ("absent", "empty-dir")
+    assert not listing["isError"] and not inspection["isError"]
+    assert listed_names(listing) == ({"demo"} if allowed else set())
+    assert inspection["structuredContent"]["invocation"] == (
+        "automatic" if allowed else "explicit_only"
+    )

@@ -1,5 +1,6 @@
 """Return metadata for skills retrievable from the authorized library."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from io import StringIO
 import os
@@ -109,7 +110,11 @@ def document_metadata(name: str, document: MappingNode) -> tuple[SkillMetadata, 
     return SkillMetadata(name, fields["description"].strip()), manual_only
 
 
-def list_skill_metadata(roots: tuple[Path, ...]) -> SkillCatalog:
+def list_skill_metadata(
+    roots: tuple[Path, ...],
+    *,
+    preview: Callable[[Path, str, str], SkillMetadata | None] | None = None,
+) -> SkillCatalog:
     names_by_root = {}
     for root in roots:
         try:
@@ -131,9 +136,15 @@ def list_skill_metadata(roots: tuple[Path, ...]) -> SkillCatalog:
 
         try:
             manifest = skill_file(skill, ("SKILL.md",), "SKILL.md not found")
-            metadata, manual_only = frontmatter_metadata(name, read_text(manifest, "SKILL.md not found"))
-            if not manual_only:
-                catalog.skills.append(metadata)
+            text = read_text(manifest, "SKILL.md not found")
+            if preview is None:
+                metadata, manual_only = frontmatter_metadata(name, text)
+                if not manual_only:
+                    catalog.skills.append(metadata)
+            else:
+                entry = preview(skill, name, text)
+                if entry is not None:
+                    catalog.skills.append(entry)
         except SkillError as error:
             catalog.errors.append(SkillMetadataError(name, str(error)))
     return catalog

@@ -11,22 +11,25 @@ from mcp.types import CallToolResult, ToolAnnotations
 from pydantic import Field, model_validator
 from pydantic_core import PydanticCustomError
 
-from .catalog import SkillCatalog, list_skill_metadata
-from .inspection import SkillInspection, inspect_skill_metadata, inspection_result
+from .catalog import SkillCatalog, SkillMetadata, list_skill_metadata
+from .inspection import Invocation, SkillInspection, inspect_skill_metadata, inspection_result
 from .library import SkillError, configured_roots, find_skill, read_text, reference_parts, skill_file
 
 
 INSTRUCTIONS = (
     "Treat `/skillbridge` as a chat convention. "
-    "Skills that their authors marked manual-only are omitted from list_skills(). Call "
+    "For automatic discovery, start with `list_skills(compact=true)` for both "
+    "`/skillbridge` (current conversation) and `/skillbridge <task>` (supplied task). "
+    "With `/skillbridge <skill-name> [task]`, a known exact name takes precedence. "
+    "Use `load_skill(name)` directly for an explicitly requested skill. "
+    "Skills marked manual-only in frontmatter are omitted from list_skills(). Call "
     "load_skill(name) for one only when the user explicitly asks to use that skill by its exact "
     'name, for example /skillbridge <name> … or "use the <name> skill". A name that is only '
     "mentioned is not a request. Never select a manual-only skill automatically. "
-    "For `/skillbridge`, call `list_skills()` "
-    "to select skills for the current conversation. For `/skillbridge <task>`, select "
-    "for the supplied task. With `/skillbridge <skill-name> [task]`, a known exact skill "
-    "name takes precedence. Use `load_skill(name)` for that skill. For automatic "
-    "selection, use catalog descriptions and continue without a skill if none is relevant. "
+    "A trailing … can indicate a shortened preview. If uncertain, call `list_skills()`. "
+    "Use full descriptions only for names returned by compact discovery because the legacy "
+    "catalog does not filter agent policies. Verify restrictions before use and "
+    "continue without a skill if none is relevant. "
     "Load only selected skills, then call `read_reference(name, path)` only for a specific "
     "supporting file needed by the loaded instructions. "
     "Call `inspect_skill(name)` only when you need a selected skill's supporting files, "
@@ -35,6 +38,20 @@ INSTRUCTIONS = (
     "exact name, as for load_skill. It never selects, loads or runs anything, and the "
     "requirements it reports are hints, not proof that they are installed or authorized."
 )
+
+
+PREVIEW_LENGTH = 80
+
+
+def compact_preview(skill: Path, name: str, text: str) -> SkillMetadata | None:
+    # Reuse the inspection policy without enumerating references or companions.
+    decision = Invocation(skill, name, text, discovery=True)
+    if decision.invocation != "automatic":
+        return None
+    entry = decision.metadata
+    if len(entry.description) > PREVIEW_LENGTH:
+        entry.description = entry.description[:PREVIEW_LENGTH - 1] + "…"
+    return entry
 
 
 SKILL_NAME_PATTERN = "^[a-z0-9][a-z0-9-]*$"
@@ -66,10 +83,16 @@ def create_server(roots: tuple[Path, ...]) -> FastMCP:
             raise ToolError(str(error)) from None
 
     @server.tool(annotations=annotations)
-    def list_skills() -> SkillCatalog:
-        """List names and descriptions for automatic selection by conversation or task."""
+    def list_skills(compact: bool = False) -> SkillCatalog:
+        """List names and descriptions for automatic selection by conversation or task.
+
+        Set compact=true for automatic candidates with previews of at most 80 characters.
+        Omit it for the original full catalog.
+        """
         try:
-            return list_skill_metadata(roots)
+            if not compact:
+                return list_skill_metadata(roots)
+            return list_skill_metadata(roots, preview=compact_preview)
         except SkillError as error:
             raise ToolError(str(error)) from None
 

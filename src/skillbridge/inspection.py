@@ -20,7 +20,7 @@ from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 from .catalog import compose_frontmatter, document_metadata, split_frontmatter
 from .library import (
     MAX_FILE_BYTES, MAX_INVENTORY_DEPTH, MAX_INVENTORY_ENTRIES, MAX_INVENTORY_FILES, SkillError,
-    find_skill, list_skill_files, read_text, skill_file,
+    find_skill, list_skill_files, policy_file, read_text, skill_file,
 )
 
 
@@ -126,12 +126,13 @@ MCP_TOOL = re.compile(r"mcp__([A-Za-z0-9][A-Za-z0-9_.-]{0,63}?)(?:__[A-Za-z0-9_.
 class AliasTrackingLoader(yaml.SafeLoader):
     """Composes like SafeLoader and marks every node that an alias refers to."""
 
-    def compose_node(self, parent, index):
-        aliased = self.check_event(AliasEvent)
-        node = super().compose_node(parent, index)
-        if aliased:
-            node.aliased = True
-        return node
+    def get_event(self):
+        # Track aliases when consumed, without adding a Python stack frame
+        # for every nested node in an otherwise ordinary manifest.
+        event = super().get_event()
+        if isinstance(event, AliasEvent) and event.anchor in self.anchors:
+            self.anchors[event.anchor].aliased = True
+        return event
 
 
 def compose_yaml(text: str) -> Node | None:
@@ -204,16 +205,18 @@ class Invocation:
     explicit_only: an explicit-only restriction is never weakened.
     """
 
-    def __init__(self, skill: Path, name: str, text: str):
+    def __init__(self, skill: Path, name: str, text: str, *, discovery: bool = False):
         self.warnings, self.document, self.body = [], None, ""
         try:
             header, self.body = split_frontmatter(text)
             self.document = compose_frontmatter(header, AliasTrackingLoader)
-            _, manual_only = document_metadata(name, self.document)
+            self.metadata, manual_only = document_metadata(name, self.document)
             self.invocation = "explicit_only" if manual_only else "automatic"
             if policy(self.document, ("disable-model-invocation",)) is AMBIGUOUS:
                 self.restrict(AMBIGUOUS_WARNING)
         except SkillError as error:
+            if discovery:
+                raise  # Keep the same per-skill errors as the original catalog.
             self.invocation = "unknown"
             self.warnings.append(f"Invalid skill metadata: {error}")
 
@@ -314,10 +317,9 @@ def policy(node: MappingNode | None, keys: tuple[str, ...]):
 def openai_metadata(skill: Path) -> MappingNode | str | None:
     """agents/openai.yaml as YAML nodes, None when absent, or the warning when unusable."""
     try:
-        path = skill_file(skill, ("agents", "openai.yaml"), "Reference not found")
-    except SkillError as error:
-        return None if str(error) == "Reference not found" else OPENAI_WARNING
-    try:
+        path = policy_file(skill)
+        if path is None:
+            return None
         document = compose_yaml(read_text(path, "Reference not found"))
     except SkillError:
         return OPENAI_WARNING

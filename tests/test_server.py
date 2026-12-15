@@ -81,7 +81,11 @@ def test_stdio_tool_contract_and_retrieval(library):
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}
         assert set(tools) == {"load_skill", "read_reference", "list_skills", "inspect_skill"}
         assert tools["list_skills"].annotations.readOnlyHint is True
-        assert tools["list_skills"].inputSchema["properties"] == {}
+        listing = tools["list_skills"].inputSchema
+        assert set(listing["properties"]) == {"compact"}
+        assert not listing.get("required")
+        assert listing["properties"]["compact"]["type"] == "boolean"
+        assert listing["properties"]["compact"]["default"] is False
         assert "conversation or task" in tools["list_skills"].description
         assert "explicitly named or automatically selected" in tools["load_skill"].description
         assert "when the loaded skill needs it" in tools["read_reference"].description
@@ -561,7 +565,9 @@ def test_initialization_describes_explicit_manual_only_requests(tmp_path):
         [tmp_path.resolve()],
         checks,
         expected_instructions=(
-            "Skills that their authors marked manual-only are omitted from list_skills(). Call "
+            "For automatic discovery, start with `list_skills(compact=true)`",
+            "Use full descriptions only for names returned by compact discovery",
+            "Skills marked manual-only in frontmatter are omitted from list_skills(). Call "
             "load_skill(name) for one only when the user explicitly asks to use that skill by its exact "
             'name, for example /skillbridge <name> … or "use the <name> skill". A name that is only '
             "mentioned is not a request. Never select a manual-only skill automatically.",
@@ -651,3 +657,66 @@ def test_stdio_inspect_skill_response_fits_64_kib_on_the_wire(tmp_path):
     structured = response["structuredContent"]
     assert 0 < len(structured["files"]) < 128 and structured["truncated"] is True
     assert structured["warnings"] == ["Result exceeds 64 KiB; files were omitted"]
+
+
+def test_compact_discovery_stdio(tmp_path):
+    first, second = tmp_path.resolve() / "a", tmp_path.resolve() / "b"
+    long = "ก" * 78 + "🙂" + "ab"
+    for name, description in (("alpha", long), ("exact", "é" * 80), ("short", "Brief")):
+        write_manifest(first, name, catalog_manifest(name, description))
+    write_manifest(first, "manual", catalog_manifest("manual", "Hidden", "true"))
+    write_manifest(second, "manual", catalog_manifest("manual", "Shadow"))
+    write_manifest(first, "bad", "no metadata")
+    for name, policy in (("restricted", "false"), ("ambiguous", "maybe"), ("allowed", "true")):
+        write_manifest(first, name, catalog_manifest(name, "Policy"))
+        agents = first / name / "agents"
+        agents.mkdir()
+        (agents / "openai.yaml").write_text(
+            f"policy:\n  allow_implicit_invocation: {policy}\n", encoding="utf-8"
+        )
+
+    async def checks(session):
+        import json
+        full = await session.call_tool("list_skills", {})
+        compact = await session.call_tool("list_skills", {"compact": True})
+        assert not compact.isError
+        data = compact.structuredContent
+        assert json.loads(compact.content[0].text) == data
+        assert data["skills"] == [
+            {"name": "allowed", "description": "Policy"},
+            {"name": "alpha", "description": long[:79] + "…"},
+            {"name": "exact", "description": "é" * 80},
+            {"name": "short", "description": "Brief"},
+        ]
+        assert data["errors"] == full.structuredContent["errors"]
+        assert [e["name"] for e in data["errors"]] == ["bad"]
+        assert full.structuredContent["skills"][1]["description"] == long
+        again = await session.call_tool("list_skills", {"compact": False})
+        assert again.structuredContent == full.structuredContent
+        invalid = await session.call_tool("list_skills", {"compact": "maybe"})
+        assert invalid.isError
+
+    run_client([first, second], checks)
+
+
+def test_discovery_instructions_do_not_route_to_legacy_catalog_first():
+    from skillbridge.__main__ import INSTRUCTIONS
+
+    assert "For `/skillbridge`, call `list_skills()`" not in INSTRUCTIONS
+    assert INSTRUCTIONS.index("list_skills(compact=true)") < INSTRUCTIONS.index("list_skills()")
+
+
+def test_nested_unrelated_metadata_has_same_catalog_result(tmp_path):
+    root = tmp_path.resolve()
+    nested = "[" * 360 + "x" + "]" * 360
+    write_manifest(root, "deep", catalog_manifest("deep", "Nested").replace(
+        "name: deep", f"name: deep\nextra: {nested}"
+    ))
+
+    async def checks(session):
+        full = await session.call_tool("list_skills", {})
+        compact = await session.call_tool("list_skills", {"compact": True})
+        assert not full.isError and not compact.isError
+        assert compact.structuredContent == full.structuredContent
+
+    run_client([root], checks)

@@ -7,6 +7,25 @@ Reuse existing `SKILL.md` files without uploading or repackaging them when
 they change. SkillBridge runs a small read-only server on your computer. You
 choose which skill folders it can read. [Model Context Protocol (MCP)](https://modelcontextprotocol.io)
 
+## Compact discovery (development candidate)
+
+Both `/skillbridge` and `/skillbridge <task>` start automatic discovery with
+`list_skills(compact=true)` for short previews. The JSON arguments are
+`{"compact": true}`. Each preview contains up to 80 Unicode code points,
+including a final … when shortened. A preview can omit exclusions or cut a
+word. If applicability is unclear, check the full descriptions via
+`list_skills()` and keep only candidates present in the compact result.
+Verify the selected skill's restrictions before using it.
+
+Compact discovery checks the same invocation policy as inspection, including
+`agents/openai.yaml`. It omits ambiguous and explicit-only candidates. An invalid
+policy path (for example, a directory named `openai.yaml`) also blocks
+automatic selection and is reported as explicit-only by inspection. It
+does not inventory supporting files. This extra policy check can increase
+listing time. The original no-argument call and `compact=false` return full
+descriptions with the legacy frontmatter filter. Both modes retain the same
+output shape and report invalid manifest metadata in `errors`.
+
 ## What works in ChatGPT
 
 - **Verified in an ordinary web chat:** selecting **@SkillBridge**, listing skill
@@ -113,7 +132,7 @@ ChatGPT should call `inspect_skill` after it has selected a skill, and only when
 supporting files or dependencies matter. Instruction-only skills need no extra
 call. The intended workflow:
 
-1. Select a skill with `list_skills()` or an explicit request.
+1. Start automatic selection with `list_skills(compact=true)` or request a skill by exact name.
 2. Load it with `load_skill()`.
 3. Call `inspect_skill()` when supporting resources or dependencies matter.
 4. Read only the supporting text it needs with `read_reference()`.
