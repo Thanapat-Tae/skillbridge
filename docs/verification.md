@@ -153,6 +153,30 @@ fixed and has regression tests with positive controls.
   noise, so the full A/B benchmark was not repeated. Inspection latency was
   unchanged (typical p50 13.4 ms, complex 52.2 ms).
 
+## v0.4.0 compact discovery
+
+Direct calls through a separate ChatGPT test tunnel exercised candidate
+`acdc7c0` before the version bump. The synthetic set had 207 entries.
+Both lists excluded one frontmatter-only manual skill. Compact discovery
+also excluded one skill restricted by its agent policy.
+
+| Structured result | Skills | Serialized UTF-8 bytes |
+|---|---:|---:|
+| Full | 206 | 77,979 |
+| Compact | 205 | 24,718 |
+
+The byte counts use compact JSON serialization of the structured result.
+Repeated compact responses matched. Omitting the argument and passing
+`false` produced identical full results. The first and last entries,
+preview boundaries, inspection, loading and reference retrieval all passed.
+
+In a separate Windows stdio run over 205 installed skills, the full catalog
+matched the operational connector. Compact mode retained all 205 names and
+the same single metadata error. Structured JSON fell from 80,318 to 25,102
+bytes. Median time over ten warm calls per mode rose from 222 to 285 ms.
+These measurements depend on the catalog and host. They exclude tunnel
+latency and do not establish automatic selection or quota savings.
+
 ## Known limitations
 
 | Area | Status |

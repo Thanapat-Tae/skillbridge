@@ -63,6 +63,13 @@ resolve. A malformed manual-only flag can therefore expose the name in
 `errors`, with no description. The catalog does not include skill bodies or
 supporting files. Keep sensitive information out of names and descriptions.
 
+Compact discovery also checks the optional agent policy. If a policy entry
+appears during the absence check, or its parent cannot be verified, the
+skill is excluded from automatic discovery. The default full catalog still
+uses the frontmatter filter alone. When using it to expand a preview,
+restrict automatic selection to names from the compact result. Neither
+listing mode grants permission to execute a skill.
+
 | Mechanism | Type | Guarantee and limits |
 |---|---|---|
 | Catalog omission | Enforced for discovery | A valid manual-only entry is absent from `skills` and `errors`. Exact-name access through `load_skill` and `read_reference` remains available. SkillBridge cannot tell who selected the name. |

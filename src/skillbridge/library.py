@@ -87,6 +87,14 @@ def is_link(path: Path) -> bool:
     return stat.S_ISLNK(path.lstat().st_mode)
 
 
+class _MissingComponent(FileNotFoundError):
+    """An exact miss during the component walk, before final resolution."""
+
+    def __init__(self, component: Path):
+        super().__init__("Missing path component")
+        self.component = component
+
+
 def resolve_plain_path(
     path: Path, parent: Path | None = None, *, inspected: Path | None = None,
 ) -> Path:
@@ -99,8 +107,11 @@ def resolve_plain_path(
     current = inspected or Path(path.anchor)
     for part in path.relative_to(current).parts:
         current /= part
-        if is_link(current):
-            raise SkillError("Unauthorized path")
+        try:
+            if is_link(current):
+                raise SkillError("Unauthorized path")
+        except FileNotFoundError as error:
+            raise _MissingComponent(current) from error
 
     resolved = path.resolve(strict=True)
     if parent is not None and not resolved.is_relative_to(parent):
@@ -181,12 +192,12 @@ def find_skill(
 DIRECTORY_FLAGS = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
 
 
-def open_directory(path: Path, stack: ExitStack) -> int:
+def open_directory(path: Path, stack: ExitStack, *, flags: int = DIRECTORY_FLAGS) -> int:
     """POSIX: open `path` by directory descriptor, so a link anywhere in it is never followed."""
-    directory = os.open(path.anchor, DIRECTORY_FLAGS)
+    directory = os.open(path.anchor, flags)
     stack.callback(os.close, directory)
     for part in path.parts[1:]:
-        directory = os.open(part, DIRECTORY_FLAGS, dir_fd=directory)
+        directory = os.open(part, flags, dir_fd=directory)
         stack.callback(os.close, directory)
     return directory
 
@@ -232,6 +243,63 @@ def skill_file(skill: Path, parts: tuple[str, ...], missing: str) -> Path:
     raise SkillError(missing)
 
 
+def _confirm_policy_absence(child: Path) -> None:
+    """A transient miss is insufficient. Confirm the entry is still absent."""
+    parent = child.parent
+    if os.name == "nt":
+        # Keep the verified parent open without delete sharing during the
+        # second lookup. ERROR_PATH_NOT_FOUND is not a missing leaf.
+        # Attribute-only access does not participate in delete sharing.
+        handle, info = open_verified(parent, READ_ATTRIBUTES | LIST_DIRECTORY, pin=True)
+        try:
+            if not info.attributes & stat.FILE_ATTRIBUTE_DIRECTORY:
+                raise SkillError("Invalid policy directory")
+            attributes = file_attributes(extended_path(child))
+            if attributes == 0xFFFFFFFF and ctypes.get_last_error() == 2:
+                return  # ERROR_FILE_NOT_FOUND
+        finally:
+            close_handle(handle)
+    else:
+        # O_PATH/O_SEARCH allow search-only parents without listing them.
+        flags = getattr(os, "O_PATH", getattr(os, "O_SEARCH", os.O_RDONLY))
+        flags |= os.O_DIRECTORY | os.O_NOFOLLOW
+        with ExitStack() as stack:
+            fd = open_directory(parent, stack, flags=flags)
+            if not stat.S_ISDIR(os.fstat(fd).st_mode):
+                raise SkillError("Invalid policy directory")
+            try:
+                os.stat(child.name, dir_fd=fd, follow_symlinks=False)
+            except FileNotFoundError:
+                return
+    raise SkillError("Could not confirm policy absence")
+
+
+def policy_file(skill: Path) -> Path | None:
+    """Only a missing optional component counts as an absent policy."""
+    agents = skill / "agents"
+    try:
+        try:
+            path = resolve_plain_path(agents / "openai.yaml", skill, inspected=skill.parent)
+        except _MissingComponent as missing:
+            # A missing agents directory needs one fresh check of the skill,
+            # not another walk to agents. A missing leaf requires checking
+            # agents itself. Disappearance during final resolution is an error.
+            parent = missing.component.parent
+            if parent not in (skill, agents):
+                raise SkillError("Invalid policy directory") from missing
+            # Verify type, links and location on the same directory object.
+            # For an agents parent also recheck the intermediate skill.
+            if parent == agents and is_link(skill):
+                raise SkillError("Unauthorized path") from missing
+            _confirm_policy_absence(missing.component)
+            return None
+        if not stat.S_ISREG(path.stat().st_mode):
+            raise SkillError("Invalid policy file")
+        return path
+    except (OSError, ValueError) as error:
+        raise SkillError("Could not access policy file") from error
+
+
 def read_text(file: Path, missing: str) -> str:
     try:
         return read_open_file(file)
@@ -259,10 +327,11 @@ def inventory_name(name: str) -> bool:
 
 
 if os.name == "nt":
-    def open_verified(path: Path, access: int) -> tuple[int, FileInformation]:
+    def open_verified(path: Path, access: int, *, pin: bool = False) -> tuple[int, FileInformation]:
         """Open the object at `path` itself, never a link target, and confirm it is no reparse
         point and sits at exactly `path`. Returns the open handle and its information."""
-        handle = create_file(str(path), access, SHARE_ALL, None, OPEN_EXISTING,
+        share = SHARE_ALL & ~0x4 if pin else SHARE_ALL  # FILE_SHARE_DELETE
+        handle = create_file(str(path), access, share, None, OPEN_EXISTING,
                              OPEN_OBJECT_ITSELF, None)
         if handle == INVALID_HANDLE:
             raise ctypes.WinError(ctypes.get_last_error())
