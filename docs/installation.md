@@ -208,6 +208,12 @@ Keep this window open while using SkillBridge. Press `Ctrl+C` when you are done.
 If SkillBridge's tool list changes later, use **Refresh** in the plugin settings.
 Try the [chat examples](../README.md#use-skillbridge-in-chatgpt).
 
+### Upgrading to v0.4.0
+
+After restarting with v0.4.0, use **Refresh** in the plugin settings to
+pick up the optional `compact` argument. Existing calls without arguments
+still work. See the [upgrade and rollback steps](release-notes-v0.4.0.md#upgrade-and-rollback).
+
 ## Optional custom instruction
 
 The plugin mention works without a custom instruction. The optional plain-text
@@ -220,7 +226,7 @@ See [invocation caveats](verification.md#known-limitations).
 ```text
 When my message starts with /skillbridge or mentions the SkillBridge plugin, use the plugin.
 If the first word is a known exact skill name, call load_skill with that name and use its instructions for the task or current conversation.
-Otherwise, call list_skills and choose relevant skills from their descriptions for the task or current conversation. Load each chosen skill. If none fit, answer normally.
+Otherwise, call list_skills with {"compact": true}. If a preview is unclear, call list_skills without arguments and consider only names from the compact result. Load each chosen skill. If none fit, answer normally.
 Call read_reference only for a supporting file that a loaded skill asks for.
 Apply the skill instructions for this reply only.
 ```
