@@ -8,7 +8,11 @@ if not exist ".venv\Scripts\python.exe" (
 )
 rem Clear a caller-defined variable that can shadow CMD dynamic status.
 set "ERRORLEVEL="
-".venv\Scripts\python.exe" -I -m skillbridge
+if exist ".venv\skillbridge-runtimes" (
+    ".venv\Scripts\python.exe" -I -B windows_runtime.py start
+) else (
+    ".venv\Scripts\python.exe" -I -m skillbridge
+)
 set "result=%errorlevel%"
 popd
 exit /b %result%

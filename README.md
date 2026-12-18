@@ -7,6 +7,13 @@ Reuse existing `SKILL.md` files without uploading or repackaging them when
 they change. SkillBridge runs a small read-only server on your computer. You
 choose which skill folders it can read. [Model Context Protocol (MCP)](https://modelcontextprotocol.io)
 
+## Windows installation and upgrades in v0.7.0
+
+Use the source archive or a checkout for the Windows installer, local checks
+and reversible upgrades. The wheel contains the server only. See the
+[local upgrade guide](docs/installation.md#upgrade-the-local-windows-launcher).
+The five read-only tools and their schemas are unchanged.
+
 ## Faster discovery in v0.6.0
 
 Listing and search run in the background so a client can load a known skill
@@ -83,10 +90,11 @@ See [what the server protects](docs/security.md).
    ```cmd
    git clone https://github.com/Thanapat-Tae/skillbridge.git
    cd skillbridge
-   install.cmd
+   install.cmd && check-install.cmd
    ```
 
-   This creates a repository-local Python environment and installs SkillBridge.
+   The installer creates a local environment. The optional check starts a
+   temporary server with a synthetic skill and tests all five tools.
    For details or manual installation, see the [installation guide](docs/installation.md#install-skillbridge).
 3. **Prepare a dedicated skill folder and start the server locally.** Begin
    with the [example skill](docs/installation.md#prepare-a-skill-folder), then
@@ -177,6 +185,16 @@ They are instructions to ChatGPT, not plugin activation commands.
 This chat convention has no native slash-command registration. Standalone
 invocation was reported unsuccessful on the owner's account; it has not been
 independently reproduced. Use a plugin mention to activate SkillBridge. See the [example custom instruction](docs/installation.md#optional-custom-instruction).
+
+## Local upgrades on Windows
+
+If you use `start-skillbridge.cmd` and already have a working `.venv`, update
+the checkout to a trusted newer release that contains `upgrade.cmd`. Then
+run `upgrade.cmd` in CMD. It builds a separate environment and checks the
+tools before and after switching. Use `rollback.cmd` to go back one step.
+[Read the upgrade steps](docs/installation.md#upgrade-the-local-windows-launcher)
+before switching. A tunnel or other client pinned to a Python executable
+keeps using that executable.
 
 ## Documentation
 
