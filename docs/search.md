@@ -1,4 +1,4 @@
-# Task search in SkillBridge 0.5.0
+# Task search in SkillBridge 0.5.1
 
 `search_skills` is a read-only MCP tool for finding a small set of candidates.
 For explicit requests by name, use `load_skill(name)` directly. For general
@@ -16,8 +16,8 @@ non-sensitive keywords. The optional integer limit is 1–20 and defaults to
 
 - `skills` contains names and previews up to 80 Unicode code points each.
 - `has_more` means there are more matching candidates than the requested limit.
-- `needs_fallback` is a hint for an empty result, weak term matches, or a tie
-  crossing the cutoff. A false value does not guarantee relevance.
+- `needs_fallback` is a hint for an empty result, weak term matches, or an ambiguous
+  cutoff tie. A false value does not guarantee relevance.
 - `errors` contains up to five catalog metadata errors. `error_count` includes
   all such errors. The compact list reports the complete diagnostics.
 
@@ -46,14 +46,27 @@ word or adjacent pair of different remaining words counts once, weighted
 by `log(1 + eligible_count / document_frequency)`. Terms present in the
 name have twice the weight. An exact eligible name wins. Otherwise, ties
 in score favor shorter descriptions, then alphabetical names. A tie across
-the cutoff still raises the fallback hint. The response preview is generated
+the cutoff raises a hint unless the leader matches at least four distinct
+non-numeric words, scores at least 1.5 times the runner-up and scores at
+least three times the last returned match. Even then, the hint stays if
+any candidate tied at the cutoff covers a non-numeric query word that
+the leader missed. The other checks still apply.
+The exception leaves the order and `has_more` unchanged. Previews are generated
 after ranking, so a match may occur beyond its visible text.
+
+The verbs `strip` and `remove` share a phrase score only when followed by
+the same normalized word. An isolated noun such as `strip` in `comic-strip`
+cannot by itself match `remove`. Phrase scores do not count as word evidence.
 
 For nonexact matches, the best candidate must match more than one third
 of distinct query words after normalization to avoid a fallback hint.
-It must also match at least two words with a name hit or three otherwise.
+It must also match at least two words with a non-numeric name
+word or three otherwise.
 Pairs and decimal numbers can improve rank but do not count toward the
-number of matched words for this check.
+number of matched words for this check. When only the description supplies
+non-numeric matches and it covers less than half of the query words, the leader must
+also match a non-numeric word absent from the next four candidates.
+This comparison uses the same competitors even with a smaller result limit.
 
 This is lexical retrieval. Short, ambiguous, multilingual or indirect
 requests can miss relevant skills. Adding the tool does not shrink a native
@@ -64,10 +77,10 @@ an agent's skill discovery.
 
 With the candidate installed and `SKILLBRIDGE_ROOTS` set to a test library,
 create a private JSON file of labeled cases. Each expected name must be an
-automatic skill in that library. For example, for a synthetic test skill:
+automatic skill in that library. Use JSON `null` when no skill fits. For example, for a synthetic test skill:
 
 ```json
-[["fixture-checker","check my test fixtures"]]
+[["fixture-checker","check my test fixtures"],[null,"convert miles to kilometers"]]
 ```
 
 ```powershell
@@ -76,7 +89,12 @@ hyperfine --warmup 1 --runs 6 'python benchmarks/bench_discovery.py compact' 'py
 ```
 
 The evaluation scores a single local snapshot, top-one and top-five hits,
-fallback hints, and minified JSON character counts. The fallback estimate
+fallback hints, minified JSON character counts and estimated UTF-8 bytes.
+Positive ranks exclude no-skill cases. For negative cases, a hint and an
+empty result are measured separately. The simulated load counts show what
+would happen if a client blindly chose every unflagged first result. The
+benchmark reads whole manifests locally and ranks only their names and descriptions.
+It never calls `load_skill` or measures real client decisions. The fallback estimate
 adds a compact list whenever a hint is true. It excludes protocol overhead,
 model decisions, and any additional skill loads. Hyperfine includes process
 startup and a single in-process MCP tool call. It excludes tunnel latency.

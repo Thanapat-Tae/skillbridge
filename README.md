@@ -7,7 +7,7 @@ Reuse existing `SKILL.md` files without uploading or repackaging them when
 they change. SkillBridge runs a small read-only server on your computer. You
 choose which skill folders it can read. [Model Context Protocol (MCP)](https://modelcontextprotocol.io)
 
-## Search in v0.5.0
+## Search in v0.5.1
 
 Pass short, non-sensitive keywords to `search_skills`. For example,
 `{"query":"Python test fixtures","limit":5}` returns up to five automatic
@@ -175,7 +175,8 @@ independently reproduced. Use a plugin mention to activate SkillBridge. See the 
 
 | Guide | What you’ll find |
 |---|---|
-| [Search](docs/search.md) | v0.5.0 discovery, evaluation, and fallback |
+| [Search](docs/search.md) | Discovery, evaluation, and fallback |
+| [v0.5.1 verification](docs/verification-v0.5.1.md) | Ranking, fallback and compatibility checks |
 | [v0.4.0 release notes](docs/release-notes-v0.4.0.md) | Compact discovery, compatibility and rollback |
 | [Installation](docs/installation.md) | Requirements, Windows commands, a sample skill, and tunnel and plugin setup |
 | [Troubleshooting](docs/troubleshooting.md) | Setup errors, missing tools, and skills that fail to load |

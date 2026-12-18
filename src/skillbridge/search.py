@@ -51,8 +51,11 @@ s m d re ve ll t no not without already while if has had here there up
 
 # Common vocabulary variants. Never map a phrase to a particular skill.
 _GROUPS = (
-    "doc docs document documentation readme prose",
+    "doc docs document documented documenting documentation readme prose",
     "write writing written",
+    "remove removing removed",
+    "strip stripping",
+    "dependency dependencies prerequisite prerequisites",
     "agent agents assistant assistants",
     "pause pausing stop checkpoint handoff",
     "resume resuming continue continuing restore",
@@ -103,7 +106,11 @@ def _tokens(value: str) -> Iterator[str]:
 
 def _terms(value: str) -> set[str]:
     words = list(_tokens(value))
-    return set(words).union(a + " " + b for a, b in pairwise(words) if a != b)
+    # "Strip" can mean a noun. Only share evidence with "remove" when
+    # followed by a matching word, and only for the phrase score.
+    pairs = (("remove" if a == "strip" else a) + " " + b
+             for a, b in pairwise(words) if a != b)
+    return set(words).union(pairs)
 
 
 def rank(
@@ -123,10 +130,13 @@ def rank(
 
     weights = {term: log(1 + len(entries) / count) for term, count in frequency.items()}
 
+    def relevance(candidate):
+        _, title, hits = candidate
+        return sum(weights[t] * (2 if t in title else 1) for t in sorted(hits))
+
     def order(candidate):
-        entry, title, hits = candidate
-        score = sum(weights[t] * (2 if t in title else 1) for t in sorted(hits))
-        return entry.name != exact, -score, len(entry.description), entry.name
+        entry = candidate[0]
+        return entry.name != exact, -relevance(candidate), len(entry.description), entry.name
 
     candidates.sort(key=order)
     fallback = True
@@ -139,10 +149,32 @@ def rank(
             and order(candidates[limit - 1])[:2] == order(candidates[limit])[:2]
         )
         # Pairs and numbers can rank results but are not independent evidence.
-        matched = sum(" " not in t and not t.isdecimal() for t in hits)
+        words = {t for t in hits if " " not in t and not t.isdecimal()}
+        matched = len(words)
         word_count = sum(" " not in t for t in wanted)
+        # When a description alone covers less than half the query, look
+        # for a word that sets it apart from the next four candidates.
+        # Keep this check independent of the requested result limit.
+        ambiguous = False
+        name_hit = bool(title & words)
+        if not name_hit and 2 * matched < word_count:
+            shared = set().union(*(c[2] for c in candidates[1:5]))
+            ambiguous = not words.difference(shared)
+        # A tie far below a clear leader need not trigger a second full scan.
+        # Compare scores only, never the length/name tie breakers.
+        if tied and matched >= 4:
+            lead = relevance(candidates[0])
+            cutoff = relevance(candidates[limit - 1])
+            if lead >= 1.5 * relevance(candidates[1]) and lead >= 3 * cutoff:
+                # A tied result might supply an important missing term.
+                # Check the whole tied group, including excluded peers.
+                tied = any(
+                    " " not in term and not term.isdecimal() and term not in words
+                    for candidate in candidates if relevance(candidate) == cutoff
+                    for term in candidate[2]
+                )
         fallback = best.name != exact and (
-            tied or matched < (2 if title else 3) or 3 * matched <= word_count
+            tied or ambiguous or matched < (2 if name_hit else 3) or 3 * matched <= word_count
         )
     return [preview(c[0]) for c in candidates[:limit]], len(candidates) > limit, fallback
 

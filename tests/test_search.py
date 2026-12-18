@@ -219,3 +219,142 @@ def test_decision_vocabulary_and_common_filler_words():
     entries = [SkillMetadata("one", "deciding"), SkillMetadata("two", "between")]
     result, _, _ = rank(entries, "choice between", 5)
     assert [s.name for s in result] == ["one"]
+
+
+def test_distinct_leader_can_clear_only_a_weak_cutoff_tie():
+    from skillbridge.catalog import SkillMetadata
+    from skillbridge.search import rank
+
+    tail = [SkillMetadata(f"item-{i}", "Build") for i in range(6)]
+    lead = SkillMetadata("primary", "Build green solar panels")
+    query = "build green solar panels"
+    for entries in ([lead, *tail], [*tail, lead]):
+        result, more, hint = rank(entries, query, 5)
+        assert result[0].name == "primary"
+        assert len(result) == 5 and more and not hint
+        assert rank(entries, "build green solar", 5)[2]
+        assert rank(entries, query + " plus eight unrelated terms across many different subjects", 5)[2]
+        # Strong competition at the top and at the cutoff still merits expansion.
+        close = SkillMetadata("other", "Build green solar panels")
+        assert rank([*entries, close], query, 5)[2]
+        assert rank([*entries, close], query, 1)[2]
+    stronger_tail = [SkillMetadata(f"peer-{i}", "Build green solar") for i in range(6)]
+    assert rank([lead, *stronger_tail], query, 5)[2]
+
+
+def test_discovery_vocabulary_preserves_exact_name_and_sparse_guards():
+    from skillbridge.catalog import SkillMetadata
+    from skillbridge.search import rank
+
+    entries = [
+        SkillMetadata("rewrite", "Strip automated phrases and humanize voice"),
+        SkillMetadata("record", "Documenting prerequisites"),
+        SkillMetadata("remove", "Different"),
+    ]
+    result, _, hint = rank(entries, "remove automated phrases human voice", 5)
+    assert result[0].name == "rewrite" and not hint
+    assert rank(entries, "remove", 1)[0][0].name == "remove"
+    result, _, hint = rank(entries, "documented dependencies", 5)
+    assert [item.name for item in result] == ["record"] and hint
+
+
+def test_weak_description_overlap_needs_a_distinguishing_word():
+    from skillbridge.catalog import SkillMetadata
+    from skillbridge.search import rank
+
+    entries = [
+        SkillMetadata("alpha", "Record build status"),
+        SkillMetadata("beta", "View build status"),
+        SkillMetadata("gamma", "Record playlists"),
+    ]
+    query = "record build status across remote machines every hour"
+    assert rank(entries, query, 5)[0][0].name == "alpha"
+    assert rank(entries, query, 5)[2]
+    assert rank(entries, query, 1)[2]
+    # "Record" now distinguishes the leader from its competitors.
+    assert not rank(entries[:2], query, 5)[2]
+    assert not rank(entries, "record build status", 5)[2]
+
+
+def test_mixed_benchmark_distinguishes_hints_from_abstention(tmp_path):
+    import runpy
+
+    script = Path(__file__).resolve().parents[1] / "benchmarks/evaluate_search.py"
+    evaluate = runpy.run_path(str(script))["evaluate"]
+    root = tmp_path.resolve()
+    make(root, "none", "Café locations")
+    make(root, "private", "Café", "disable-model-invocation: true\n")
+    result = evaluate([["none", "none"], [None, "café"], [None, "nonexistent"],
+                       [None, "none"], ["none", "unrelated"]], (root,))
+    assert result["cases"] == 5 and result["top1"] == result["top5"] == 1
+    assert result["missed_case_numbers"] == [5] and result["misses_with_hint"] == 1
+    assert result["no_skill_cases"] == 3 and result["no_skill_hints"] == 2
+    assert result["no_skill_with_suggestions"] == 2
+    assert result["simulated_unflagged_first_loads"] == 2
+    assert result["simulated_wrong_loads"] == 1
+    assert result["mean_bytes_with_flagged_fallback"] > result["mean_chars_with_flagged_fallback"]
+    with pytest.raises(ValueError):
+        evaluate([["private", "café"]], (root,))
+
+
+def test_verbs_do_not_match_unrelated_nouns():
+    from skillbridge.catalog import SkillMetadata
+    from skillbridge.search import rank
+
+    entries = [
+        SkillMetadata("contact", "Human support desk"),
+        SkillMetadata("style", "Humanize the language in this passage"),
+    ]
+    results, _, hint = rank(entries, "humanize", 5)
+    assert [s.name for s in results] == ["style"] and hint
+
+
+def test_strip_noun_does_not_supply_remove_evidence():
+    from skillbridge.catalog import SkillMetadata
+    from skillbridge.search import rank
+
+    editor = SkillMetadata("editor", "Remove image")
+    collage = SkillMetadata("image-strip", "Collage layout")
+    results, _, hint = rank([editor, collage], "remove image", 5)
+    assert results[0].name == "editor" and hint
+    assert rank([SkillMetadata("comic-strip", "Draw panels")], "remove comic captions", 5)[2]
+    # The phrase can help ranking without adding independent confidence.
+    entries = [SkillMetadata("reader", "Image headers"), SkillMetadata("editor", "Strip image")]
+    results, _, hint = rank(entries, "remove image", 5)
+    assert results[0].name == "editor" and hint
+
+
+def test_tied_candidates_cover_a_missing_word():
+    from skillbridge.catalog import SkillMetadata
+    from skillbridge.search import rank
+
+    entries = [SkillMetadata("unittest", "Write Python unit tests using unittest only")]
+    entries.extend(SkillMetadata("pytest-" + role, "Run suites")
+                   for role in ("coverage", "debug", "lint", "plugins", "writer"))
+    results, more, hint = rank(entries, "write python unit tests using pytest", 5)
+    assert more and results[0].name == "unittest"
+    assert "pytest-writer" not in {item.name for item in results}
+    assert hint
+
+
+def test_decimal_title_cannot_resolve_shared_terms():
+    from skillbridge.catalog import SkillMetadata
+    from skillbridge.search import rank
+
+    entries = [SkillMetadata("alpha-2026", "Record build status"),
+               SkillMetadata("beta", "View build status"), SkillMetadata("gamma", "Record playlists")]
+    query = "record build status remote machines every hour"
+    for suffix in ("", " 2026"):
+        assert rank(entries, query + suffix, 5)[2]
+
+
+def test_benchmark_rejects_malformed_rows(tmp_path):
+    import runpy
+
+    script = Path(__file__).resolve().parents[1] / "benchmarks/evaluate_search.py"
+    evaluate = runpy.run_path(str(script))["evaluate"]
+    root = tmp_path.resolve()
+    make(root, "a", "b")
+    for cases in (["ab"], [{"a": 1, "b": 2}], [[[1], "b"]], [None], {"ab": 1}, [["a"]]):
+        with pytest.raises(ValueError):
+            evaluate(cases, (root,))
