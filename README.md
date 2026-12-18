@@ -7,6 +7,13 @@ Reuse existing `SKILL.md` files without uploading or repackaging them when
 they change. SkillBridge runs a small read-only server on your computer. You
 choose which skill folders it can read. [Model Context Protocol (MCP)](https://modelcontextprotocol.io)
 
+## Testing v1.0.0-rc.1
+
+This prerelease keeps the five [read-only tools](docs/contract-v1.md). It
+protects exact lookups when a higher-priority root disappears and checks the
+interpreter selected by the Windows launcher. For an isolated trial, see the
+[candidate notes and rollback steps](docs/release-notes-v1.0.0rc1.md).
+
 ## Windows installation and upgrades in v0.7.0
 
 Use the source archive or a checkout for the Windows installer, local checks
