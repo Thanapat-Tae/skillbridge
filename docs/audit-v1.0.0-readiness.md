@@ -39,6 +39,13 @@ which accesses private tool metadata to reject extra fields.
 
 ## Results
 
+**Phase 3 correction.** The wheel runs below used an installed package in
+the pytest parent, but some child processes were configured to prefer
+checkout source. Treat these historical counts as mixed. The later
+[independent review](independent-review-v1.md) repeated the tests with
+source absent and corrected child selection. The two-version comparator
+already isolated both interpreters.
+
 See the [aggregate evidence](audit-v1.0.0-baseline.json) for versions,
 hashes, timings, resident memory, response sizes and counts. All new server
 probes ran locally using temporary synthetic libraries.
@@ -107,6 +114,11 @@ python benchmarks/audit_reliability.py queue --sizes 200 --repeats 20
 python benchmarks/audit_reliability.py scale --sizes 200 1000 5000 --repeats 20
 ```
 
-For a wheel run, install the release in a disposable environment and
-override pytest's checkout path with `-o pythonpath=`. For the Windows
-lower-bound run also pass `--ignore=tests/test_windows_installer.py`.
+For a wheel run, install the wheel and test dependencies into a disposable
+environment. With the Phase 3 test helper, use
+`python -I -B -m pytest -ra -o pythonpath=`. For a wheel-only suite omit
+source-building Windows installer tests with
+`--ignore=tests/test_windows_installer.py` and run them in the source suite.
+When testing interruption recovery, compare `incomplete_frames` with
+`fresh_sessions`. A mixed run includes clean restarts in its timing
+distribution and cannot establish a percentile for interrupted trials alone.

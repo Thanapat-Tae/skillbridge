@@ -68,7 +68,10 @@ Clients must not treat a rank or a false fallback flag as approval.
 
 Use one or more absolute local directories in `SKILLBRIDGE_ROOTS` separated by
 the platform path separator. Names match `^[a-z0-9][a-z0-9-]*$` exactly.
-The first matching skill directory wins. A later copy cannot repair missing
+The first matching skill directory wins. An absent name in an available
+root permits lookup in the next root. If an earlier root is unavailable,
+an exact lookup fails instead of silently selecting a lower-priority copy.
+Restore the root and retry. A later copy cannot repair missing
 or malformed metadata or bypass restrictions. A catalog requires a matching
 frontmatter name and nonblank description. Loading requires a readable manifest
 and can still succeed when metadata is invalid.

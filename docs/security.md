@@ -146,9 +146,10 @@ advisory.
   top-level merge key is rejected as `Frontmatter merge keys are not supported`,
   in `list_skills` too, because a merge key could carry
   `disable-model-invocation` where the server does not look.
-- **Arguments.** The input schema advertises the skill-name pattern and refuses
-  any other argument with a single fixed error, so an argument error stays small
-  however many or how large the arguments are.
+- **Arguments.** The input schema advertises the skill-name pattern.
+  Unknown keys trigger a single validation error. The SDK can include
+  parts of the supplied input in its error text. Keep secrets out of all
+  tool arguments.
 
 Inspection never runs, installs or probes anything, and it never treats skill
 content as permission to do so. Execution, where available, belongs to separate
