@@ -97,15 +97,15 @@ class Session:
 
 
 @asynccontextmanager
-async def session(root, *, limit=16 * MIB):
+async def session(root, *, limit=16 * MIB, repo=REPO):
     env = {k: v for k, v in os.environ.items() if k.upper() in {
         "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "PATH", "HOME", "USERPROFILE",
         "LANG", "LC_ALL", "APPDATA", "LOCALAPPDATA", "SYSTEMDRIVE", "COMSPEC",
     }}
-    env.update(SKILLBRIDGE_ROOTS=str(root), PYTHONPATH=str(REPO / "src"), PYTHONUTF8="1")
+    env.update(SKILLBRIDGE_ROOTS=str(root), PYTHONPATH=str(repo / "src"), PYTHONUTF8="1")
     start = perf_counter()
     proc = await asyncio.create_subprocess_exec(
-        sys.executable, "-B", "-m", "skillbridge", cwd=REPO, env=env,
+        sys.executable, "-B", "-m", "skillbridge", cwd=repo, env=env,
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL, limit=limit,
     )

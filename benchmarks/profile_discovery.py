@@ -21,13 +21,15 @@ from skillbridge import catalog, inspection, search
 from skillbridge.__main__ import create_server
 
 
-def timed(fn, name, totals):
+def timed(fn, name, totals, lock):
     def wrapper(*args, **kwargs):
         start = perf_counter()
         try:
             return fn(*args, **kwargs)
         finally:
-            totals[name] += elapsed(start)
+            duration = elapsed(start)
+            with lock:
+                totals[name] += duration
     return wrapper
 
 
@@ -37,11 +39,13 @@ async def profile(root: Path, count: int, repeats: int):
     loop = asyncio.get_running_loop()
     owner = threading.get_ident()
     threads = set()
+    lock = threading.Lock()
     totals = Counter()
 
     def observe(fn):
         def wrapped(*args, **kwargs):
-            threads.add(threading.get_ident())
+            with lock:
+                threads.add(threading.get_ident())
             return fn(*args, **kwargs)
         return wrapped
 
@@ -57,7 +61,7 @@ async def profile(root: Path, count: int, repeats: int):
     ]
     with ExitStack() as patches:
         for module, attr, label in groups:
-            fn = timed(getattr(module, attr), label, totals)
+            fn = timed(getattr(module, attr), label, totals, lock)
             if attr == "find_skill":
                 fn = observe(fn)
             patches.enter_context(patch.object(module, attr, fn))
@@ -66,8 +70,9 @@ async def profile(root: Path, count: int, repeats: int):
             ("search", "search_skills", {"query": names[0], "limit": 1}),
         ]:
             rows = []
-            threads.clear()
+            workers = []
             for i in range(repeats + 1):
+                threads.clear()
                 totals.clear()
                 tick = loop.create_future()
                 start = perf_counter()
@@ -77,15 +82,19 @@ async def profile(root: Path, count: int, repeats: int):
                 CallToolResult(content=content, structuredContent=body).model_dump_json()
                 totals["json"] = elapsed(encode)
                 duration = elapsed(start)
-                totals["other"] = duration - sum(totals.values())
+                # Worker intervals overlap. Never subtract their sum from wall time.
                 totals["total"] = duration
                 totals["first_tick"] = await tick
                 expected = [names[0]] if mode == "search" else names
                 require(not body["errors"] and [s["name"] for s in body["skills"]] == expected,
                         "Unexpected catalog result")
                 if i:
+                    workers.append((len(threads), owner in threads))
                     rows.append(totals.copy())
-            report(mode=mode, count=count, repeats=repeats, scan_on_event_loop=owner in threads,
+            report(mode=mode, count=count, repeats=repeats,
+                   scan_on_event_loop=any(on_loop for _, on_loop in workers),
+                   max_scan_threads=max(n for n, _ in workers),
+                   phase_times="summed across threads, total is wall time",
                    median_ms={k: round(median(row[k] for row in rows), 3) for k in rows[0]})
 
 
