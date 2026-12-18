@@ -147,3 +147,68 @@ def test_fresh_install_ignores_destination_overrides_and_launcher_propagates_sta
         assert "version" in result.stderr
         assert "tools passed" not in result.stdout
         assert marker.read_text(encoding="utf-8") == "unchanged"
+
+
+def test_local_upgrade_verifies_both_sides_and_restores_launcher(tmp_path):
+    """A synthetic older version exercises the switch without fetching history."""
+    import json
+    import tomllib
+
+    if shutil.which("uv.exe") is None:
+        pytest.skip("uv is required for the Windows upgrade test")
+    checkout = tmp_path / "upgrade test"
+    checkout.mkdir()
+    for name in ("pyproject.toml", "README.md", "LICENSE", "windows_runtime.py",
+                 "start-skillbridge.cmd", "check-install.cmd"):
+        shutil.copyfile(REPO / name, checkout / name)
+    shutil.copytree(REPO / "src", checkout / "src",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    (checkout / "tests").mkdir()
+    shutil.copyfile(REPO / "tests/check_install.py", checkout / "tests/check_install.py")
+    project = checkout / "pyproject.toml"
+    target = tomllib.loads(project.read_text(encoding="utf-8"))["project"]["version"]
+    sources = {p: p.read_bytes() for p in (project, checkout / "src/skillbridge/__init__.py")}
+    for path, data in sources.items():
+        path.write_bytes(data.replace(target.encode(), b"0.5.99"))
+    result = run_script(checkout, "install.cmd", timeout=180)
+    assert result.returncode == 0, result.stdout + result.stderr
+    for path, data in sources.items():
+        path.write_bytes(data)
+
+    state = checkout / ".venv/skillbridge-runtimes/active.json"
+    config = checkout / "config.local.toml"
+    config.write_bytes(b"untouched")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    env = dict(os.environ, SKILLBRIDGE_ROOTS=str(outside), UV_TARGET=str(outside),
+               UV_PROJECT=str(outside), CONTROL_PLANE_API_KEY="dummy-secret", ERRORLEVEL="0")
+
+    def run(name, success):
+        result = run_script(checkout, name, env, timeout=240)
+        assert (result.returncode == 0) == success, result.stdout + result.stderr
+        assert "dummy-secret" not in result.stdout + result.stderr
+        assert config.read_bytes() == b"untouched" and not list(outside.iterdir())
+        return result
+
+    # Fail only after the first candidate passes its direct tool check.
+    launcher = checkout / "start-skillbridge.cmd"
+    original = launcher.read_bytes()
+    launcher.write_bytes(
+        b'@if exist ".venv\\skillbridge-runtimes\\active.json" exit /b 2\r\n' + original
+    )
+    failed = run("upgrade.cmd", False)
+    assert "Restored the previous selection" in failed.stderr
+    assert not state.exists()
+    launcher.write_bytes(original)
+
+    run("upgrade.cmd", True)
+    selected = json.loads(state.read_bytes())
+    assert selected["active"][1] == target
+    assert selected["previous"] == ["base", "0.5.99"]
+    assert f"SkillBridge {target} " in run("check-install.cmd", True).stdout
+    run("upgrade.cmd", False)
+    assert json.loads(state.read_bytes()) == selected
+    run("rollback.cmd", True)
+    assert json.loads(state.read_bytes()) == {"active": ["base", "0.5.99"], "previous": None}
+    assert "SkillBridge 0.5.99 " in run("check-install.cmd", True).stdout
+    run("rollback.cmd", False)

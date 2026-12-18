@@ -7,7 +7,11 @@ if not exist ".venv\Scripts\python.exe" (
     exit /b 1
 )
 set "ERRORLEVEL="
-".venv\Scripts\python.exe" -I -B tests\check_install.py --launcher
+if exist ".venv\skillbridge-runtimes" (
+    ".venv\Scripts\python.exe" -I -B windows_runtime.py check
+) else (
+    ".venv\Scripts\python.exe" -I -B tests\check_install.py --launcher
+)
 set "result=%errorlevel%"
 popd
 exit /b %result%

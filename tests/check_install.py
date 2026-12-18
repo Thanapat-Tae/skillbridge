@@ -22,10 +22,10 @@ def require(condition):
         raise ValueError("Unexpected installation check result")
 
 
-async def exercise(session):
+async def exercise(session, tools_expected):
     await session.initialize()
     tools = (await session.list_tools()).tools
-    require(len(tools) == len(TOOLS) and {t.name for t in tools} == TOOLS)
+    require(len(tools) == len(tools_expected) and {t.name for t in tools} == tools_expected)
     require(all(t.annotations and t.annotations.readOnlyHint is True for t in tools))
 
     async def call(tool, **args):
@@ -36,8 +36,9 @@ async def exercise(session):
 
     catalog = (await call("list_skills", compact=True)).structuredContent
     require(not catalog["errors"] and [s["name"] for s in catalog["skills"]] == [NAME])
-    found = (await call("search_skills", query=NAME, limit=1)).structuredContent
-    require(found["skills"][0]["name"] == NAME and found["needs_fallback"] is False)
+    if "search_skills" in tools_expected:
+        found = (await call("search_skills", query=NAME, limit=1)).structuredContent
+        require(found["skills"][0]["name"] == NAME and found["needs_fallback"] is False)
     info = (await call("inspect_skill", name=NAME)).structuredContent
     require(info["name"] == NAME and [f["path"] for f in info["files"]] == [REFERENCE])
     loaded = await call("load_skill", name=NAME)
@@ -48,7 +49,7 @@ async def exercise(session):
     require(denied.isError)
 
 
-async def check(launcher):
+async def check(launcher, tools_expected):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
@@ -68,27 +69,29 @@ async def check(launcher):
         with open(os.devnull, "w") as quiet:
             async with asyncio.timeout(45), stdio_client(server, errlog=quiet) as streams:
                 async with ClientSession(*streams) as session:
-                    await exercise(session)
+                    await exercise(session, tools_expected)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--launcher", action="store_true", help="Test the Windows CMD launcher")
+    parser.add_argument("--expected-version", help="Verify a managed installation or rollback")
     options = parser.parse_args()
     try:
         import skillbridge
 
         with (REPO / "pyproject.toml").open("rb") as config:
-            expected = tomllib.load(config)["project"]["version"]
+            expected = options.expected_version or tomllib.load(config)["project"]["version"]
         require(version("skillbridge") == skillbridge.__version__ == expected)
     except Exception:
         sys.exit("Package or version check failed. Verify the interpreter and checkout.")
     print(f"SkillBridge {expected} - checking local MCP startup...", flush=True)
     try:
-        asyncio.run(check(options.launcher))
+        tools_expected = TOOLS - {"search_skills"} if expected == "0.4.0" else TOOLS
+        asyncio.run(check(options.launcher, tools_expected))
     except Exception:
         sys.exit("Local check failed. See docs/troubleshooting.md and the last step above.")
-    print("5 read-only tools passed. The local check is complete.")
+    print(f"{len(tools_expected)} read-only tools passed. The local check is complete.")
 
 
 if __name__ == "__main__":

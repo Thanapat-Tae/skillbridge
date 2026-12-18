@@ -179,6 +179,16 @@ This chat convention has no native slash-command registration. Standalone
 invocation was reported unsuccessful on the owner's account; it has not been
 independently reproduced. Use a plugin mention to activate SkillBridge. See the [example custom instruction](docs/installation.md#optional-custom-instruction).
 
+## Local upgrades on Windows
+
+If you use `start-skillbridge.cmd` and already have a working `.venv`, update
+the checkout to a trusted newer release that contains `upgrade.cmd`. Then
+run `upgrade.cmd` in CMD. It builds a separate environment and checks the
+tools before and after switching. Use `rollback.cmd` to go back one step.
+[Read the upgrade steps](docs/installation.md#upgrade-the-local-windows-launcher)
+before switching. A tunnel or other client pinned to a Python executable
+keeps using that executable.
+
 ## Documentation
 
 | Guide | What you’ll find |

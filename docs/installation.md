@@ -232,6 +232,43 @@ Keep this window open while using SkillBridge. Press `Ctrl+C` when you are done.
 If SkillBridge's tool list changes later, use **Refresh** in the plugin settings.
 Try the [chat examples](../README.md#use-skillbridge-in-chatgpt).
 
+### Upgrade the local Windows launcher
+
+This option is for a trusted checkout with a working repository-local
+`.venv` and uv on PATH. It changes which installation `start-skillbridge.cmd`
+uses for new sessions. **Direct Python commands, existing sessions and
+tunnel profiles keep their original interpreter.** For those clients use
+[separate environments](#upgrade-and-roll-back-with-separate-environments).
+
+1. Record the current release and make sure you have no unsaved checkout
+   changes. Update the source in place to a trusted newer release that
+   includes these commands. Keep `.venv` intact. The upgrade command uses
+   this checkout as its source and does not fetch or select a release.
+2. While the launcher is idle, run `upgrade.cmd` from CMD in the checkout.
+   It checks the current launcher, builds a separate environment with the
+   original Python version and verifies the dependencies and tools there.
+   It then replaces the local selection file and repeats the tool check
+   through the launcher. Both checks use synthetic data.
+3. Look for `Local launcher now selects SkillBridge` and the target version.
+   Run `check-install.cmd` to verify the selection independently. Start a
+   new local session when ready. Keep the updated scripts in place.
+4. To undo the last successful switch, run `rollback.cmd`. It checks the
+   previous installation before selecting it, checks the launcher again
+   and consumes that rollback point. It does not revert Git files.
+
+The original interpreter remains in `.venv`. Additional environments and
+the selection file live under `.venv\skillbridge-runtimes`. Keep this
+directory private to the user who controls the checkout. Failed or
+superseded builds are retained. There is no automatic cleanup. A failed
+check before switching leaves the selection alone. If the launcher check
+fails after switching, the command restores and rechecks the prior selection.
+[Recovery after a failure](troubleshooting.md#local-upgrade-or-rollback-fails)
+
+The release comparison supports versions such as `0.6.0` and `0.7.0rc1`.
+The local check expects four tools on v0.4.0 and five on newer versions.
+It checks the recorded version after a managed switch or rollback. The
+direct interpreter check above always compares against the checkout.
+
 ### Upgrade and roll back with separate environments
 
 1. Keep the working checkout and its environment in place. Record the old
