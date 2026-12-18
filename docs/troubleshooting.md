@@ -20,6 +20,20 @@ backslashes (`C:\\path\\to\\...`) also work. To fix an existing profile, run
 the wrong interpreter. Use the virtual environment from
 [Install SkillBridge](installation.md#install-skillbridge) in `--mcp-command`.
 
+## Local installation check fails
+
+- **Local Python environment not found.** Run `install.cmd` in a fresh checkout.
+  The checker never creates an environment or repairs an existing one.
+- **Package or version check failed.** Check that the installed package and
+  the checkout come from the same release. Keep the previous environment
+  while you prepare a matching checkout.
+- **Local check failed.** Note the last printed step. Run the
+  [direct interpreter check](installation.md#verify-the-installation).
+  If that passes, check that `start-skillbridge.cmd` is present and unchanged.
+  If both fail, run `uv pip check --python .\.venv\Scripts\python.exe`
+  and confirm that your temporary directory is writable. The MCP check has
+  a 45-second timeout. It suppresses server stderr and does not need a key.
+
 ## Skill roots are missing or invalid
 
 If you see `Set SKILLBRIDGE_ROOTS to one or more absolute skill roots.`, set

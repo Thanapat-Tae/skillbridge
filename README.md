@@ -83,10 +83,11 @@ See [what the server protects](docs/security.md).
    ```cmd
    git clone https://github.com/Thanapat-Tae/skillbridge.git
    cd skillbridge
-   install.cmd
+   install.cmd && check-install.cmd
    ```
 
-   This creates a repository-local Python environment and installs SkillBridge.
+   The installer creates a local environment. The optional check starts a
+   temporary server with a synthetic skill and tests all five tools.
    For details or manual installation, see the [installation guide](docs/installation.md#install-skillbridge).
 3. **Prepare a dedicated skill folder and start the server locally.** Begin
    with the [example skill](docs/installation.md#prepare-a-skill-folder), then

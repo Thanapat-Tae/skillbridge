@@ -48,6 +48,30 @@ normal download and build caches outside the repository. It refuses to modify an
 `.venv`. If installation fails after creating one, inspect the error and use
 a fresh checkout or the manual instructions; nothing is automatically deleted.
 
+### Verify the installation
+
+In CMD, run the optional check from the checkout after installation.
+
+```cmd
+check-install.cmd
+```
+
+For a new checkout, `install.cmd && check-install.cmd` runs both steps and
+skips the check if installation fails. In PowerShell, run `.\check-install.cmd`
+after a successful install. The check uses the checkout's Windows launcher.
+For a manual installation, you can test the installed interpreter directly.
+
+```powershell
+.\.venv\Scripts\python.exe -I -B tests\check_install.py
+```
+
+Expect `5 read-only tools passed` and exit code zero. The check compares
+the installed version to the checkout, launches a temporary local server
+with one synthetic skill, verifies all five tools and checks that an attempt
+to read outside the skill is rejected. It closes the server and removes the
+fixture. It needs no API key, personal skills or tunnel. A pass covers the
+local installation only. [Diagnose a failed check](troubleshooting.md#local-installation-check-fails).
+
 ### Manual installation
 
 Clone and install from a directory whose path contains no spaces. The tunnel
@@ -207,6 +231,27 @@ Keep this window open while using SkillBridge. Press `Ctrl+C` when you are done.
 
 If SkillBridge's tool list changes later, use **Refresh** in the plugin settings.
 Try the [chat examples](../README.md#use-skillbridge-in-chatgpt).
+
+### Upgrade and roll back with separate environments
+
+1. Keep the working checkout and its environment in place. Record the old
+   interpreter command and profile name. Keep credentials out of these notes.
+2. Clone the target release tag into a new directory. Run its installer and
+   [local check](#verify-the-installation) if provided. Older releases may
+   only have the [manual startup check](#check-skillbridge-locally).
+3. Once the local checks pass, stop the old client during an idle period.
+   Use the [profile instructions](#create-a-tunnel-client-profile) with a
+   distinct profile name and the new interpreter path. Keep the original
+   profile available. Start only one client for that tunnel at a time.
+4. Check the tool list in ChatGPT. Refresh the plugin if the schemas have
+   changed. Moving from v0.4.0 to v0.6.0 adds `search_skills`. Confirm that
+   a known test skill appears and a reference can be read.
+5. To roll back, stop the new client and run the original profile with the
+   previous interpreter and the same approved roots. Refresh again if the
+   tool list changed. Repeat the test with the earlier tool set.
+
+A local check cannot confirm a ChatGPT refresh or the tunnel connection.
+Plain-text slash commands are not an acceptance test.
 
 ### Upgrading to v0.4.0
 

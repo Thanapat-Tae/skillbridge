@@ -46,8 +46,9 @@ def test_installer_reports_missing_uv(tmp_path):
     assert not (tmp_path / ".venv").exists()
 
 
-def test_launcher_reports_missing_environment(tmp_path):
-    result = run_script(tmp_path, "start-skillbridge.cmd")
+@pytest.mark.parametrize("script", ["start-skillbridge.cmd", "check-install.cmd"])
+def test_launcher_reports_missing_environment(tmp_path, script):
+    result = run_script(tmp_path, script)
     assert result.returncode != 0
     assert "Run install.cmd first" in result.stderr
     assert not result.stdout.strip()
@@ -112,3 +113,37 @@ def test_fresh_install_ignores_destination_overrides_and_launcher_propagates_sta
     result = run_script(checkout, "start-skillbridge.cmd", env)
     assert result.returncode == 2, result.stdout + result.stderr
     assert "Set SKILLBRIDGE_ROOTS" in result.stderr
+
+    if profile_kind == "normal":
+        # The check must exercise the installed server via the real launcher,
+        # even with a broken inherited root and a checkout path with spaces.
+        tests = checkout / "tests"
+        tests.mkdir()
+        shutil.copyfile(REPO / "tests/check_install.py", tests / "check_install.py")
+        env.update(SKILLBRIDGE_ROOTS=str(outside / "missing-private-root"),
+                   PYTHONPATH=str(outside), CONTROL_PLANE_API_KEY="fake-do-not-print")
+        (outside / "skillbridge.py").write_text("raise RuntimeError('shadow')", encoding="utf-8")
+        result = run_script(checkout, "check-install.cmd", env, timeout=90)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "5 read-only tools passed" in result.stdout
+        for private in ("missing-private-root", "fake-do-not-print", str(outside)):
+            assert private not in result.stdout + result.stderr
+
+        # Prove that the CMD check actually exercises the launcher and
+        # propagates a startup failure without forwarding its stderr.
+        (checkout / "start-skillbridge.cmd").write_text(
+            "@echo off\necho private-launcher-detail 1>&2\nexit /b 2\n", encoding="ascii"
+        )
+        result = run_script(checkout, "check-install.cmd", env, timeout=90)
+        assert result.returncode != 0
+        assert "Local check failed" in result.stderr
+        assert "private-launcher-detail" not in result.stdout + result.stderr
+        assert "tools passed" not in result.stdout
+
+        # A stale environment must fail without changing the installed package.
+        (checkout / "pyproject.toml").write_text('[project]\nversion = "0.0.0"\n')
+        result = run_script(checkout, "check-install.cmd", env)
+        assert result.returncode != 0
+        assert "version" in result.stderr
+        assert "tools passed" not in result.stdout
+        assert marker.read_text(encoding="utf-8") == "unchanged"
