@@ -4,13 +4,13 @@ build-backend = "hatchling.build"
 
 [project]
 name = "skillbridge"
-version = "0.5.1"
+version = "0.6.0"
 description = "Read-only MCP server that lists skill metadata, loads existing SKILL.md files by exact name and inspects their supporting files and dependencies."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
-dependencies = ["mcp>=1.26,<2", "PyYAML>=6,<7"]
+dependencies = ["anyio>=4.5", "mcp>=1.26,<2", "PyYAML>=6,<7"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]

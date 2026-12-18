@@ -1,6 +1,7 @@
 """Return metadata for skills retrievable from the authorized library."""
 
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from io import StringIO
 import os
@@ -15,6 +16,20 @@ from .library import SKILL_NAME, SkillError, find_skill, read_text, resolve_plai
 
 # YAML escapes can produce lone surrogates, which no JSON response can carry.
 SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+# Windows benefits from overlapping filesystem checks. POSIX scans were
+# faster serially. Keep small catalogs on the calling thread on both.
+_SCAN_WORKERS = 4 if os.name == "nt" else 1
+_PARALLEL_THRESHOLD = 32
+
+# LibYAML and SafeLoader differ on style and alias handling. Restrict the
+# optional accelerator to two plain scalar fields, with no YAML syntax
+# inside the values. All schemas still use document_metadata for validation.
+_FAST_LOADER = getattr(yaml, "CSafeLoader", None)
+_PLAIN_HEADER = re.compile(
+    r"name: [a-z0-9][a-z0-9-]*\ndescription: [A-Za-z][A-Za-z0-9 .,_()/+-]*\n"
+)
 
 
 @dataclass
@@ -58,6 +73,8 @@ def split_frontmatter(text: str) -> tuple[str, str]:
 
 def compose_frontmatter(header: str, loader: type[yaml.SafeLoader] = yaml.SafeLoader) -> MappingNode:
     """Compose the header as YAML nodes; no value is constructed and aliases are not expanded."""
+    if _FAST_LOADER is not None and _PLAIN_HEADER.fullmatch(header):
+        loader = _FAST_LOADER
     try:
         document = yaml.compose(header, Loader=loader)
     except (yaml.YAMLError, RecursionError, ValueError):  # ValueError: escapes past U+10FFFF.
@@ -126,25 +143,44 @@ def list_skill_metadata(
         except (OSError, ValueError, SkillError):
             raise SkillError("Could not list an authorized skill root") from None
 
-    catalog = SkillCatalog(skills=[], errors=[])
-    for name in sorted(set().union(*names_by_root.values())):
+    def entry(name: str) -> SkillMetadata | SkillMetadataError | None:
         try:
             skill = find_skill(roots, name, names_by_root=names_by_root, roots_inspected=True)
         except SkillError:
             # Use the same precedence as an explicit load, including unsafe entries.
-            continue
+            return None
 
         try:
             manifest = skill_file(skill, ("SKILL.md",), "SKILL.md not found")
             text = read_text(manifest, "SKILL.md not found")
-            if preview is None:
-                metadata, manual_only = frontmatter_metadata(name, text)
-                if not manual_only:
-                    catalog.skills.append(metadata)
-            else:
-                entry = preview(skill, name, text)
-                if entry is not None:
-                    catalog.skills.append(entry)
+            if preview is not None:
+                return preview(skill, name, text)
+            metadata, manual_only = frontmatter_metadata(name, text)
+            return None if manual_only else metadata
         except SkillError as error:
-            catalog.errors.append(SkillMetadataError(name, str(error)))
+            return SkillMetadataError(name, str(error))
+
+    def collect(names: list[str]) -> SkillCatalog:
+        result = SkillCatalog(skills=[], errors=[])
+        for name in names:
+            item = entry(name)
+            if isinstance(item, SkillMetadataError):
+                result.errors.append(item)
+            elif item is not None:
+                result.skills.append(item)
+        return result
+
+    names = sorted(set().union(*names_by_root.values()))
+    if _SCAN_WORKERS == 1 or len(names) < _PARALLEL_THRESHOLD:
+        return collect(names)
+
+    # Submit at most one contiguous slice per worker. Each owns its result
+    # lists. Ordered merging preserves both name order and error order.
+    width = (len(names) + _SCAN_WORKERS - 1) // _SCAN_WORKERS
+    chunks = (names[i:i + width] for i in range(0, len(names), width))
+    catalog = SkillCatalog(skills=[], errors=[])
+    with ThreadPoolExecutor(max_workers=_SCAN_WORKERS) as pool:
+        for chunk in pool.map(collect, chunks):
+            catalog.skills.extend(chunk.skills)
+            catalog.errors.extend(chunk.errors)
     return catalog

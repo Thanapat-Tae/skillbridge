@@ -1,10 +1,13 @@
 """Run SkillBridge as an MCP stdio server."""
 
+from functools import partial
 import os
 from pathlib import Path
 import sys
 from typing import Annotated
 
+from anyio import CapacityLimiter, to_thread
+from anyio.lowlevel import checkpoint_if_cancelled
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import CallToolResult, ToolAnnotations
@@ -55,6 +58,17 @@ SKILL_NAME_PATTERN = "^[a-z0-9][a-z0-9-]*$"
 def create_server(roots: tuple[Path, ...]) -> FastMCP:
     server = FastMCP("SkillBridge", instructions=INSTRUCTIONS)
     annotations = ToolAnnotations(readOnlyHint=True)
+    # Keep a single scan in flight per server. AnyIO waits for a running worker
+    # on MCP cancellation so a cancelled scan cannot outlive its permit.
+    scans = CapacityLimiter(1)
+
+    async def discover(fn, *args):
+        try:
+            return await to_thread.run_sync(fn, *args, limiter=scans)
+        finally:
+            # A cancellation may already have sent its own reply while the
+            # worker was shielded. Propagate it before MCP tries to reply again.
+            await checkpoint_if_cancelled()
 
     @server.tool(annotations=annotations, structured_output=False)
     def load_skill(name: str) -> str:
@@ -78,21 +92,20 @@ def create_server(roots: tuple[Path, ...]) -> FastMCP:
             raise ToolError(str(error)) from None
 
     @server.tool(annotations=annotations)
-    def list_skills(compact: bool = False) -> SkillCatalog:
+    async def list_skills(compact: bool = False) -> SkillCatalog:
         """List names and descriptions for automatic selection by conversation or task.
 
         Set compact=true for automatic candidates with previews of at most 80 characters.
         Omit it for the original full catalog.
         """
         try:
-            if not compact:
-                return list_skill_metadata(roots)
-            return list_skill_metadata(roots, preview=compact_preview)
+            scan = partial(list_skill_metadata, roots, preview=compact_preview if compact else None)
+            return await discover(scan)
         except SkillError as error:
             raise ToolError(str(error)) from None
 
     @server.tool(annotations=annotations)
-    def search_skills(
+    async def search_skills(
         query: Annotated[str, Field(strict=True, min_length=1, max_length=MAX_QUERY)],
         limit: Annotated[int, Field(strict=True, ge=1, le=MAX_LIMIT)] = 5,
     ) -> SearchResult:
@@ -102,7 +115,7 @@ def create_server(roots: tuple[Path, ...]) -> FastMCP:
         Use load_skill directly for explicit requests. Reports up to five metadata errors.
         """
         try:
-            return search(roots, query, limit)
+            return await discover(search, roots, query, limit)
         except SkillError as error:
             raise ToolError(str(error)) from None
 
