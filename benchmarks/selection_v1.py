@@ -27,9 +27,9 @@ def size(obj):
     return len(encode(obj).encode())
 
 
-def fixture():
-    text = FIXTURE.read_text(encoding="utf-8")
-    if hashlib.sha256(text.encode()).hexdigest() != DIGEST:
+def fixture(path=FIXTURE, digest=DIGEST, seed=701):
+    text = path.read_text(encoding="utf-8")
+    if hashlib.sha256(text.encode()).hexdigest() != digest:
         raise ValueError("Frozen selection fixture changed")
     catalog, rows = {}, []
     for group in text.strip().split("\n\n"):
@@ -44,7 +44,7 @@ def fixture():
             rows.append((label, prompt, name))
     if len(rows) != 100 or len(set(r[1] for r in rows)) != 100 or len(catalog) != 41:
         raise ValueError("Unexpected fixture size")
-    random.Random(701).shuffle(rows)
+    random.Random(seed).shuffle(rows)
     return catalog, {f"{i:03}": row for i, row in enumerate(rows, 1)}
 
 
@@ -113,10 +113,11 @@ def packets(folder, rows, compact, eligible, searches):
         (folder / f"{arm}.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def read_votes(path, rows):
+def read_votes(path, rows, *, stems=None):
     """A question mark prefix preserves both the initial deferral and the final vote."""
     header, *lines = path.read_text(encoding="utf-8").splitlines()
-    stems = [arm + str(n) for arm in ARMS for n in (1, 2)]
+    if stems is None:
+        stems = [arm + str(n) for arm in ARMS for n in (1, 2)]
     if header.split() != ["id", *stems]:
         raise ValueError("Unexpected ballot columns")
     votes = {stem: {} for stem in stems}

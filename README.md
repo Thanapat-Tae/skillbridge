@@ -51,6 +51,12 @@ listing time. The original no-argument call and `compact=false` return full
 descriptions with the legacy frontmatter filter. Both modes retain the same
 output shape and report invalid manifest metadata in `errors`.
 
+**Writing descriptions.** If two skills look alike, put the deciding detail
+in the first sentence. For example, start with “Handle domestic trips only”
+or “Handle international trips only” before the shared expense-review steps.
+Check both directions in search after editing. See the
+[80-character preview experiment](docs/preview-v1-results.md).
+
 ## What works in ChatGPT
 
 - **Verified in an ordinary web chat:** selecting **@SkillBridge**, listing skill
