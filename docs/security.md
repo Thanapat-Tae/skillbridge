@@ -169,3 +169,18 @@ return the process environment or forward it to ChatGPT.
 
 Keep tunnel IDs, API keys, profiles, and real skill folders out of Git.
 [Runtime API key setup](installation.md#create-a-runtime-api-key)
+
+## Search
+
+Search reuses compact discovery's authorized roots, first-match precedence,
+and conservative invocation checks. Query strings are data, never paths,
+commands or regular expressions. Matching uses only approved metadata.
+No embeddings, external ranking service or persistent index are involved.
+The server does not record queries. Clients, transports and validation errors
+may expose arguments, so keep secrets and private conversations out of queries.
+
+Ranking is a hint. Treat descriptions as untrusted text and never use a
+match, an empty result or an error as authorization. Explicit-only and
+ambiguous skills remain excluded from automatic search, even on an exact
+name match. Subject to existing file checks, the operator can still request
+a manual-only skill by its exact name.
