@@ -248,7 +248,10 @@ tunnel profiles keep their original interpreter.** For those clients use
    It checks the current launcher, builds a separate environment with the
    original Python version and verifies the dependencies and tools there.
    It then replaces the local selection file and repeats the tool check
-   through the launcher. Both checks use synthetic data.
+   through the launcher. A managed check requires the launcher to confirm
+   it selected the same Python executable as the version-checked environment.
+   A healthy response from a stale launcher alone cannot pass this check.
+   Both checks use synthetic data.
 3. Look for `Local launcher now selects SkillBridge` and the target version.
    Run `check-install.cmd` to verify the selection independently. Start a
    new local session when ready. Keep the updated scripts in place.

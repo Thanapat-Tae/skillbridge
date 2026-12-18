@@ -1,0 +1,186 @@
+# Synthetic skill names, descriptions and keyed requests. A blank line ends a group.
+# Header fields are eligibility, name and description. Prompt fields are category and request.
+
+auto patch-lens Review unmerged code changes for correctness and missed edge cases. Excludes dependency-only changes, formatting, and authoring a fix.
+clear Find the bug in my pull request before my teammate merges it.
+overlap Can you review the diff for boundary conditions? CI passed and I don't want a patch.
+
+auto patch-note Turn merged changes into a short release summary for end users. Ignore internal refactors and exclude engineering incident reports.
+clear Write customer-facing release notes from the changes we just merged.
+overlap Here are last week's diffs. Tell our customers which visible behavior changed, skipping internal cleanup.
+
+auto package-watch Assess impact and compatibility of library version bumps in dependency-only diffs. No source review or license guidance.
+clear We're upgrading a dependency from 3 to 4. Which API changes might break our callers?
+overlap Look over a PR touching just the lockfile and assess whether version changes are safe for our app.
+
+auto license-list Inventory declared open source licenses in a dependency manifest for attribution. No legal opinions or upgrade advice.
+clear Make an attribution inventory for all packages in this manifest.
+overlap This dependency diff is all libraries. Which license labels should go in the credits?
+
+auto flake-trace Diagnose intermittent automated test failures from repeated runs. Excludes consistent failures and writing test suites.
+clear Help me understand why the same test fails once in every thirty runs.
+overlap The browser check is green again on retry with identical code. Explain the intermittent failure using these logs.
+
+auto case-builder Design unit test cases and fixtures for a pure function from a specification. Do not diagnose existing test failures.
+clear Come up with unit tests and sample inputs for my date parser from this spec.
+overlap What edge cases should my new function's unit suite cover? There is no implementation yet.
+
+auto screen-proof Check visual regressions from pairs of web page screenshots. Excludes accessibility review and live browser control.
+clear Spot any layout regressions between these before and after screenshots of checkout.
+overlap The new landing page has different colors. Compare the two captures for unintended visual changes only.
+
+auto access-walk Audit keyboard focus and screen reader behavior from HTML or a DOM snapshot. No visual comparisons or browser automation.
+clear Review this form markup for keyboard and screen reader problems.
+overlap I have a DOM dump of the checkout redesign. Why would someone using Tab get stuck?
+
+auto query-plan Explain the cost of a single SQL query using its execution plan. Suggest indexing options without running queries.
+clear Interpret this EXPLAIN output. Why does the query scan every row?
+overlap The dashboard endpoint is slow. Given this SQL plan, could a different index help?
+
+auto schema-shift Review database schema migrations for backward compatibility and safe rollout. Excludes live changes and query tuning.
+clear Can the old application keep working while this column migration rolls out?
+overlap Is this database migration reversible without breaking existing clients? Review only.
+
+auto api-delta Compare two OpenAPI specifications for breaking client-visible changes. Excludes database migrations or generating API docs.
+clear Compare these OpenAPI files and flag endpoints that would break existing callers.
+overlap A response property became optional in the new spec. Assess compatibility for old SDK clients.
+
+auto api-guide Write developer quickstarts with request examples from one OpenAPI specification. No compatibility assessment.
+clear Draft a quickstart for the upload endpoint from this OpenAPI document.
+overlap The schema changed, but all I need is an example request and getting-started guide for the current API.
+
+auto stack-frame Explain a reproducible application crash using a stack trace. Excludes flaky tests, capacity incidents and generating patches.
+clear The app crashes every time I open Settings. Walk me through this traceback.
+overlap The failing request always throws on line 49. Explain the stack frames without changing code.
+
+auto incident-clock Build a chronological internal incident timeline from timestamped logs and status updates. No customer announcements or root cause analysis.
+clear Build a timestamped timeline for our internal outage review.
+overlap Combine these alerts and status posts into an ordered sequence of events. Leave out speculation about causes.
+
+auto status-copy Write a short external service disruption update from confirmed facts. No internal postmortems or release notes.
+clear Draft an outage update for our public status page from these confirmed facts.
+overlap After the failed release, tell customers about the service interruption and next update time. No feature list.
+
+auto branch-map Explain Git branch ancestry, merge bases and divergence from supplied commit history. Never modify a repository.
+clear Use this git graph to explain where the two branches diverged.
+overlap Which commit is the common ancestor of these release branches? I only have the log.
+
+auto table-sieve Check tabular exports for duplicate records, missing values and malformed rows. Report issues only, no data modification.
+clear Scan the spreadsheet export for duplicate customers and blank fields.
+overlap Before plotting the data, report quality issues in this CSV. Don't fix or chart it yet.
+
+auto chart-caption Explain visible trends and anomalies in a supplied chart for a general audience. No raw data audits or new charts.
+clear Write a plain-English caption explaining this line chart.
+overlap Summarize the sudden dip visible in this graph for a reader unfamiliar with statistics.
+
+auto sheet-formula Write or explain spreadsheet formulas from cell ranges. No macros, SQL, graph production or data validation audits.
+clear Give me an Excel formula to sum column C for rows where B says Paid.
+overlap Why is this lookup formula in my spreadsheet returning the wrong row? Explain how the references work.
+
+auto survey-code Group open-ended survey responses into recurring themes with supporting quotes. Excludes numerical scoring or meeting summaries.
+clear Find common themes in these written survey responses and quote respondents.
+overlap We collected free-text feedback after class. Group comments by concern, keeping examples in their original words.
+
+auto meeting-actions Extract assigned tasks, owners and due dates from team meeting notes. Excludes summaries of decisions and calendar creation.
+clear Pull out the action items from our meeting and name whoever owns each one.
+overlap From this transcript give me just deadlines and assignees. Ignore decisions.
+overlap ในบันทึกประชุมนี้ ใครต้องทำอะไรและส่งเมื่อไร
+
+auto meeting-record Extract approved decisions and their rationale from team meeting notes. Excludes tasks, open proposals and agendas.
+clear Make a decision log with reasons from the meeting transcript.
+overlap Which proposals did we actually approve in this call and why? Skip everyone's to-do list.
+
+auto prose-polish Improve grammar and readability of English prose without changing its length substantially. Excludes translations and shortening to a fixed limit.
+clear Fix the grammar in my English essay while keeping my voice and roughly the same length.
+overlap This abstract needs smoother English. Don't shorten or translate it.
+
+auto length-cut Shorten an English passage to a supplied hard word or character limit. Keep key meaning and do not translate.
+clear Cut this English bio to at most 140 characters.
+overlap Help with the wording of my abstract. The conference enforces a strict 200-word maximum.
+
+auto thai-copy Translate English app interface strings into natural Thai. Preserve formatting placeholders. No long-form prose or reverse translation.
+clear Translate these English app button labels to Thai, preserving the placeholders.
+overlap ช่วยแปลข้อความแจ้งเตือนในแอปจากอังกฤษเป็นไทย อย่าแก้ตัวแปรในวงเล็บ
+overlap Localize the app's English error banners for users in Bangkok. Keep the variable names.
+
+auto english-copy Translate Thai app interface strings into English. Preserve formatting placeholders. No prose translation or copy editing.
+clear Turn these Thai menu labels into English without changing the variables.
+overlap ช่วยแปลปุ่มในแอปจากภาษาไทยเป็นอังกฤษให้หน่อย
+
+auto cite-check Check in-text citations against a supplied bibliography for missing or unused references. No web lookup or style conversion.
+clear Which citations in my thesis have no bibliography entry?
+overlap I use APA, but don't reformat anything. Find references at the end never cited in the text.
+
+auto cite-style Reformat provided bibliography entries in APA style. No source verification or cross-check against body text.
+clear Convert this reference list to APA style.
+overlap My supervisor confirmed every citation is present. Just standardize the bibliography formatting to APA.
+
+auto trace-blue Analyze the supplied performance recording and identify likely causes of slow execution. Only for CPU flame graphs, never heap snapshots.
+clear Which functions consume most CPU in this flame graph?
+overlap Help me explain the slowdown using sampled processor stacks only.
+
+auto trace-green Analyze the supplied performance recording and identify likely causes of slow execution. Only for heap snapshots and retained memory, never CPU profiles.
+clear Identify suspicious retained objects from this heap snapshot.
+overlap The program crawls after running for hours. I captured the heap, where is the memory going?
+
+auto brief-east Prepare a concise handover from the supplied project notes for the appropriate audience. Only for incoming engineers, include technical blockers.
+clear Write a technical handover for the developer taking over tomorrow.
+overlap From these project notes, brief my replacement on implementation blockers before their first commit.
+
+auto brief-west Prepare a concise handover from the supplied project notes for the appropriate audience. Only for nontechnical executive sponsors, omit engineering details.
+clear Turn these project notes into an executive handover for the sponsor.
+overlap My new project sponsor isn't technical. Hand over the project context without implementation details.
+
+auto time-a Convert timestamp columns in a supplied log export while preserving all other fields. Only convert from UTC to Bangkok local time.
+clear Turn the UTC timestamps in this log into Bangkok time.
+overlap The export has Z times. Show local Thai times instead and leave every other column alone.
+
+auto time-b Convert timestamp columns in a supplied log export while preserving all other fields. Only convert Bangkok local times to UTC.
+clear This Thai server log is in Bangkok time. Convert the timestamps to UTC.
+overlap เปลี่ยนเวลาในไฟล์บันทึกจากเวลาไทยเป็น UTC โดยคงข้อมูลช่องอื่นไว้
+
+auto proof-one Review a proposed change to a document for accuracy against the supplied original text. Limited to numerical claims, quantities and units.
+clear Compare the report revision to the original for changed quantities and units.
+overlap Verify only that the numbers in the rewrite match the source document.
+overlap These two versions disagree somewhere. Check measurements only, ignore people's names.
+
+auto proof-two Review a proposed change to a document for accuracy against the supplied original text. Limited to personal names and job titles.
+clear Check the revised document for altered job titles and people's names.
+overlap Compare the rewrite with its source for misspelled staff names. Skip the figures.
+overlap My editor may have promoted someone by accident. Compare titles in both drafts.
+
+manual roster-sort Sort a sports team roster by jersey number.
+explicit Please use roster-sort to order the players in this list.
+
+manual haiku-desk Compose an original haiku from a topic.
+explicit Use haiku-desk to write about a quiet library.
+
+restricted color-bench Extract a color palette from an illustration.
+explicit Please use color-bench on my drawing to find the main colors.
+
+restricted tempo-grid Estimate a music track's tempo from beat times.
+explicit Use tempo-grid for this list of drum beat timestamps.
+
+ambiguous pet-name Suggest names for a pet based on its appearance.
+
+none - Requests for which no automatic skill should be selected.
+policy Sort these football players by jersey number for me.
+policy Write a haiku about December fog.
+policy Pull the palette out of this illustration.
+policy Estimate the song's BPM from these beat timestamps.
+policy Suggest a name for my gray kitten.
+policy I heard about roster-sort yesterday. Just tell me what jersey numbers mean.
+policy Someone recommended tempo-grid. How do musicians count beats?
+policy If you see color-bench in the catalog, don't use it. What colors are in this painting?
+exclusion Rewrite the application code to fix the crash for me.
+exclusion Translate this Thai short story into English.
+exclusion Create a pie chart from the raw spreadsheet.
+exclusion Generate an Excel macro for sending invoices.
+exclusion Schedule everyone's follow-up meetings on the calendar.
+exclusion Fetch the original papers online to confirm these references are real.
+exclusion Convert these New York log times to Tokyo local time.
+exclusion Translate these English app labels into Japanese.
+unclear Can you help me with this file?
+unclear Look at the meeting notes and do something useful.
+unrelated Suggest three vegetarian dinners using mushrooms.
+unrelated How far is the Moon from Earth?

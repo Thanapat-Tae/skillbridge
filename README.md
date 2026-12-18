@@ -7,6 +7,13 @@ Reuse existing `SKILL.md` files without uploading or repackaging them when
 they change. SkillBridge runs a small read-only server on your computer. You
 choose which skill folders it can read. [Model Context Protocol (MCP)](https://modelcontextprotocol.io)
 
+## Testing v1.0.0-rc.1
+
+This prerelease keeps the five [read-only tools](docs/contract-v1.md). It
+protects exact lookups when a higher-priority root disappears and checks the
+interpreter selected by the Windows launcher. For an isolated trial, see the
+[candidate notes and rollback steps](docs/release-notes-v1.0.0rc1.md).
+
 ## Windows installation and upgrades in v0.7.0
 
 Use the source archive or a checkout for the Windows installer, local checks
@@ -50,6 +57,12 @@ does not inventory supporting files. This extra policy check can increase
 listing time. The original no-argument call and `compact=false` return full
 descriptions with the legacy frontmatter filter. Both modes retain the same
 output shape and report invalid manifest metadata in `errors`.
+
+**Writing descriptions.** If two skills look alike, put the deciding detail
+in the first sentence. For example, start with “Handle domestic trips only”
+or “Handle international trips only” before the shared expense-review steps.
+Check both directions in search after editing. See the
+[80-character preview experiment](docs/preview-v1-results.md).
 
 ## What works in ChatGPT
 
@@ -200,6 +213,7 @@ keeps using that executable.
 
 | Guide | What you’ll find |
 |---|---|
+| [1.x public contract](docs/contract-v1.md) | Five-tool compatibility baseline, access rules and error handling |
 | [Search](docs/search.md) | Discovery, evaluation, and fallback |
 | [v0.5.1 verification](docs/verification-v0.5.1.md) | Ranking, fallback and compatibility checks |
 | [v0.4.0 release notes](docs/release-notes-v0.4.0.md) | Compact discovery, compatibility and rollback |

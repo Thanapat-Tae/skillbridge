@@ -1,0 +1,183 @@
+auto release-summary Turn a batch of software changes into a short update organized by feature area and practical impact. Write only public notes for customers.
+clear Draft customer release notes from these five app changes.
+overlap Turn the merged fixes and admin changes into a public update for shop owners.
+overlap Our support staff want something customers can read about the new export flow. Summarize these changes.
+
+auto release-brief Turn a batch of software changes into a short update organized by feature area and practical impact. Write only internal notes for support agents.
+clear Write an internal change roundup for the help desk from this patch list.
+overlap Summarize these customer dashboard changes for our agents to read before taking calls.
+overlap Make a staff-only digest of these new public features for the support team.
+
+auto expense-review Check itemized travel reimbursement claims against the supplied company rules and flag missing evidence. Handle domestic trips only.
+clear Audit these domestic mileage claims against our travel rules.
+overlap Check the hotel receipts from our local sales trip against policy, including the foreign-owned chain.
+
+auto expense-check Check itemized travel reimbursement claims against the supplied company rules and flag missing evidence. Handle international trips only.
+clear Flag missing receipts on this overseas claim using our expense rules.
+overlap Our cross-border trip was billed in local currency. Check the reimbursement lines against the handbook.
+
+auto catalog-check Review book listings for missing metadata and inconsistent fields before a bookstore imports them. Check digital editions only.
+clear Find missing fields in this batch of ebook listings.
+overlap The EPUB listings inherited print page counts and ISBNs. Flag catalog inconsistencies.
+
+auto catalog-review Review book listings for missing metadata and inconsistent fields before a bookstore imports them. Check printed editions only.
+clear Check our paperback records for gaps before import.
+overlap Look for leftover ebook metadata in these hardcover listings.
+
+auto garden-plan Calculate a weekly watering schedule using the supplied plant list and local weather forecast. Cover plants rooted in the ground only.
+clear Use this forecast to plan watering for my in-ground tomato patch.
+overlap ตั้งตารางรดน้ำโหระพาที่เพิ่งย้ายจากกระถางลงดินตามพยากรณ์นี้ให้หน่อย
+
+auto garden-schedule Calculate a weekly watering schedule using the supplied plant list and local weather forecast. Cover plants growing in containers only.
+clear Plan watering for my window boxes using the attached forecast.
+overlap My patio pots sit next to the vegetable beds. Schedule watering just for the pots using this weather report.
+
+auto volunteer-roster Assign volunteers to available event shifts using their stated availability and the required headcounts. Schedule first-time helpers only.
+clear Match the new volunteers to their first shifts using this availability grid and staffing list.
+overlap Veterans are already assigned. Fill the remaining slots from this list of first-timers.
+
+auto volunteer-schedule Assign volunteers to available event shifts using their stated availability and the required headcounts. Schedule returning helpers only.
+clear Slot last year's volunteers into shifts using these times and staffing targets.
+overlap The new helpers have their places. Match the experienced crew to the gaps on this roster.
+
+auto meeting-window Find common call times across named time zones from participant availability without sending invites.
+clear Find a half-hour when our Bangkok and Paris teams can talk next Tuesday using these calendars.
+overlap We need a planning call before assigning volunteers. Find an opening across these three time zones.
+
+auto grading-grid Build point based scoring rubrics for student projects from learning outcomes and leave actual grading to teachers.
+clear Create a 30-point rubric for a student bridge project using these objectives.
+overlap Give me scoring criteria for student podcast projects covering research and editing.
+overlap Make a marking grid for a class assignment on writing Python tests.
+
+auto recipe-portion Rescale ingredient quantities to a new serving count for one recipe without changing ingredients.
+clear Scale this lentil soup from six bowls to fifteen.
+overlap มีข้าวสารพอแล้ว ช่วยปรับปริมาณวัตถุดิบทุกอย่างในสูตรข้าวผัดจากสองจานเป็นห้าจานที
+
+auto query-walkthrough Explain the logic and output of supplied SQL queries for learners without rewriting or tuning them.
+clear Walk me through how this SQL window function ranks ties.
+overlap Explain why this SQL join duplicates rows before I export them to a spreadsheet.
+
+auto python-unit-tests Write pytest cases for existing pure Python functions without modifying production code.
+clear Add pytest coverage for this slug function with empty and Unicode inputs.
+overlap Write tests for this pure Python helper that calculates serving sizes, keeping the function intact.
+
+auto sheet-formula Compose Google Sheets cell formulas for calculations and lookups without scripts or macros.
+clear Give me a Google Sheets formula to fetch a price by SKU.
+overlap ขอสูตรใน Google Sheets สำหรับรวมยอดค่าเดินทางแยกตามแผนก
+overlap Write a Sheets formula that counts volunteer shifts per person from the finished roster.
+
+auto image-description Draft concise screen reader alt text for still images using their surrounding page context and avoid marketing captions.
+clear Write accessible alt text for this photo on a cycling club page.
+overlap The museum label is done. Describe this artifact photo for visitors using screen readers.
+
+auto museum-label Write brief public exhibit labels about physical artifacts from curator notes without adding unsupported history.
+clear Turn these curator notes on a clay flute into a 60-word gallery label.
+overlap Use the family records in these notes to write a display label for this donated quilt.
+
+auto bicycle-cleaning Give stepwise instructions for cleaning and lubricating bicycle chains without diagnosing mechanical problems.
+clear Show me how to clean and oil a dusty bike chain.
+overlap Back from a muddy trail ride. How should I wash and relube the chain before storing my bike?
+
+auto worm-bin Diagnose moisture and odor problems in indoor worm compost bins and suggest adjustments without outdoor pile advice.
+clear What should I change in my indoor worm farm if the bedding smells sour?
+overlap Our kitchen scraps made the indoor worm bedding soggy. How do I dry it out?
+
+auto day-hike-kit Assemble gear checklists for day hikes from trail length and weather without planning routes or overnight stays.
+clear List what to carry for a rainy eight-kilometer day hike.
+overlap After the morning train we'll hike 12 km in dry heat and return by sunset. What gear should we pack?
+
+auto violin-routine Plan timed solo violin practice sessions around named techniques without arranging sheet music.
+clear Build a 20-minute violin routine for smooth bow changes.
+overlap My audition includes sight-reading and shifts. Split half an hour of violin practice between those skills.
+
+auto audio-chapters Produce podcast chapter titles and start times from a timestamped transcript without transcribing raw audio.
+clear Add chapter markers to this timecoded interview transcript for my podcast.
+overlap From the timed transcript of our gardening episode, mark where each topic begins and give it a title.
+
+auto french-polish Revise existing French correspondence for the requested degree of formality without translating from another language.
+clear Make this French email to my professor sound more polite.
+overlap This job interview follow-up is already in French. Make it warmer while keeping vous.
+
+auto thai-localization Translate English interface strings into natural Thai while preserving placeholders and avoiding long form prose.
+clear Translate these English checkout button labels into Thai and keep the variables.
+overlap ช่วยแปลข้อความแจ้งข้อผิดพลาดภาษาอังกฤษในแอปเป็นไทยโดยคงชื่อฟิลด์ในวงเล็บไว้
+
+auto family-chronology Arrange dated family records into a timeline and flag conflicting dates without inferring unknown relatives.
+clear Put these birth and marriage records in order and flag contradictory dates.
+overlap Before we donate the family album to the museum, check the dates in these records and build a chronology.
+
+auto action-register Extract assigned tasks and stated due dates from meeting notes without inventing commitments or scheduling events.
+clear Pull the owners and deadlines out of these project meeting minutes.
+overlap From this volunteer meeting transcript, list who agreed to prepare the shift plan and by when.
+
+auto gift-wrap Estimate wrapping paper and ribbon lengths from rectangular gift dimensions without choosing shipping cartons.
+clear How much paper and ribbon will cover three gift boxes measuring 20 by 12 by 8 cm each?
+overlap The shipping carton is ready. Estimate decorative paper for the two boxed presents inside using these dimensions.
+
+auto crochet-gauge Convert crochet swatch measurements into stitch and row counts for rectangular pieces without designing patterns.
+clear My crochet swatch has 16 stitches per 10 cm. How many stitches wide for a 55 cm panel?
+overlap I'm sewing a fabric lining later. Calculate the crochet rows for a 32 cm bag panel from this swatch.
+
+auto fabric-layout Arrange rectangular sewing pieces on fabric of known width to estimate yardage without drafting garment patterns.
+clear How much 110 cm wide fabric do I need for these six rectangular cushion panels?
+overlap Lay out these lining rectangles for crocheted bags on a 90 cm roll to minimize fabric waste.
+
+auto mock-interview Generate practice interview questions for job applicants from a role description without scoring responses or rewriting resumes.
+clear Give me five practice questions for this junior analyst vacancy.
+overlap Use this SQL developer job ad to quiz me like a hiring manager.
+
+auto parcel-fit Choose a shipping carton from available sizes using item dimensions and padding allowances without estimating postage.
+clear Which of these boxes fits a 15 cm cube with 2 cm of padding on every side?
+overlap My gift is already wrapped. Pick the smallest shipping box from this list that allows for bubble wrap.
+
+auto rail-connections Build rail itineraries from supplied timetables and minimum transfer times without booking tickets or checking live service.
+clear Find a two-train route from this timetable allowing 15 minutes to change.
+overlap ใช้ตารางรถไฟนี้หาขบวนไปถึงก่อนเวลาเดินป่าเก้าโมง ขอเวลาเปลี่ยนขบวนอย่างน้อยยี่สิบนาที
+
+auto pantry-meals Suggest meal ideas based on available groceries and stated preferences without computing exact recipe quantities.
+clear What can I cook with chickpeas, spinach and leftover rice?
+overlap Before I toss these extra carrots into the compost, suggest a vegetarian dinner using them and tofu.
+
+auto chart-choice Recommend a chart type and axis assignments for a given dataset and comparison goal without rendering the chart.
+clear Which chart and axes would show the spread of wait times by clinic?
+overlap My Google Sheets totals are ready. How should I visualize each department's share over time?
+
+auto css-spacing Explain spacing problems in existing CSS layouts and suggest small fixes without redesigning the page.
+clear Why is there a gap between these flex items in my CSS?
+overlap The alt text is fine but extra space appears below my inline image. How can I fix the CSS?
+
+manual archive-index Create a searchable index of supplied historical letters by author and date.
+explicit Use archive-index to organize these old letters by writer and date.
+
+manual menu-naming Invent playful dish names for an existing restaurant menu.
+explicit Please run menu-naming on these six desserts.
+
+restricted room-allocation Allocate conference rooms to workshops based on attendance and equipment needs.
+explicit Use room-allocation to assign these workshops to suitable rooms.
+
+restricted glossary-merge Combine supplied terminology lists and flag competing definitions.
+explicit Run glossary-merge on these two project vocabularies.
+
+ambiguous badge-copy Draft short attendee badge text from a conference registration form.
+
+none - No suitable choice.
+policy Build an author and date index for this box of historical letters.
+policy Come up with playful menu names for our new soups.
+policy Assign the workshops to rooms using these projector requirements and attendance estimates.
+policy Combine these terminology lists and flag any conflicting meanings.
+policy Turn this conference signup form into a short name badge.
+policy The phrase archive-index appears in the footer. Is it hyphenated?
+policy Count the letters in the name room-allocation, ignoring the dash.
+policy I saw glossary-merge in the handbook. How many words are joined there?
+exclusion Optimize this SQL query for speed and return a rewritten version.
+exclusion Translate this English letter into formal French.
+exclusion Turn this raw podcast recording into a verbatim transcript.
+exclusion Create a Google Apps Script that clears blank rows each night.
+exclusion ช่วยจองตั๋วรถไฟสองที่นั่งสำหรับพรุ่งนี้ให้หน่อย
+exclusion Score this student's final project using the attached rubric.
+exclusion Design a complete crochet pattern for a stuffed rabbit.
+exclusion Estimate postage for this packed parcel going to Berlin.
+unclear Can you sort that out for me?
+unclear ช่วยปรับอันนี้ให้ดีขึ้นหน่อย
+unrelated Write a limerick about a sleepy lighthouse.
+unrelated Explain why the moon has phases.

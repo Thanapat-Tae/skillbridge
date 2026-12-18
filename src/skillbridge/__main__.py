@@ -93,10 +93,11 @@ def create_server(roots: tuple[Path, ...]) -> FastMCP:
 
     @server.tool(annotations=annotations)
     async def list_skills(compact: bool = False) -> SkillCatalog:
-        """List names and descriptions for automatic selection by conversation or task.
+        """Set compact=true for automatic selection by conversation or task.
 
-        Set compact=true for automatic candidates with previews of at most 80 characters.
-        Omit it for the original full catalog.
+        Compact previews are at most 80 characters. The default full catalog checks
+        frontmatter only and may include skills restricted by agent policy.
+        Expand only names returned by compact discovery.
         """
         try:
             scan = partial(list_skill_metadata, roots, preview=compact_preview if compact else None)

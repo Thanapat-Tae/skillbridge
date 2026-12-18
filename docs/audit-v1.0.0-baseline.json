@@ -1,0 +1,483 @@
+{
+  "date": "2026-12-18",
+  "release": "0.7.0",
+  "git_commit": "f91f7fc4ee4fe74e359a91409b2a351815570ea4",
+  "base_commit": "e268e2d414eebc7c412ff48e7ab56d4e0b037df6",
+  "wheel_sha256": "a482cdab115220afa0f6af61436c37a3fb81844ba661c8afb21e71f38cdaa1fe",
+  "sdist_sha256": "9d3511a80e38a0a0c396da66e836689f9f1ca32eb826363e00bf45cfd82e2477",
+  "ci": "https://github.com/Thanapat-Tae/skillbridge/actions/runs/50318497075",
+  "scope": "Temporary synthetic fixtures, local stdio only. The Windows and Linux runs use different dependency sets. Some benchmark runs overlapped other test activity. Values are descriptive, not controlled regressions.",
+  "windows": {
+    "stress": [
+      {
+        "mcp": "1.30.0",
+        "mode": "stress",
+        "platform": "win32",
+        "psutil": "7.2.2",
+        "python": "3.13.18",
+        "source_sha256": "88324047917003a4e28b5b88d93bd5695433b23ad06b668c5e904782e616ff12",
+        "yaml": "6.0.5"
+      },
+      {
+        "max_ms": 125.54,
+        "median_ms": 4.14,
+        "n": 1000,
+        "p95_ms": 35.01,
+        "peak_mib": 61.56,
+        "rss_each_100": [
+          58.87,
+          60.59,
+          61.05,
+          61.11,
+          61.13,
+          61.15,
+          61.17,
+          61.2,
+          61.23,
+          61.29,
+          61.29
+        ],
+        "rss_mib": 61.29,
+        "sequential": 1000
+      },
+      {
+        "concurrent_batches": 10,
+        "in_flight": 10,
+        "max_ms": 142.52,
+        "median_ms": 138.8,
+        "n": 10,
+        "p95_ms": 142.52,
+        "peak_mib": 61.56,
+        "rss_mib": 61.48
+      }
+    ],
+    "recovery": [
+      {
+        "mcp": "1.30.0",
+        "mode": "recovery",
+        "platform": "win32",
+        "psutil": "7.2.2",
+        "python": "3.13.18",
+        "source_sha256": "88324047917003a4e28b5b88d93bd5695433b23ad06b668c5e904782e616ff12",
+        "yaml": "6.0.5"
+      },
+      {
+        "fresh_sessions": 20,
+        "incomplete_frames": 20,
+        "max_ms": 1626.13,
+        "median_ms": 805.1,
+        "n": 20,
+        "p95_ms": 1102.53
+      }
+    ],
+    "scale": [
+      {
+        "mcp": "1.30.0",
+        "mode": "scale",
+        "platform": "win32",
+        "psutil": "7.2.2",
+        "python": "3.13.18",
+        "source_sha256": "88324047917003a4e28b5b88d93bd5695433b23ad06b668c5e904782e616ff12",
+        "yaml": "6.0.5"
+      },
+      {
+        "compact": false,
+        "count": 200,
+        "eligible": 190,
+        "first_ms": 342.4,
+        "max_ms": 213.16,
+        "median_ms": 110.97,
+        "n": 10,
+        "p95_ms": 213.16,
+        "peak_mib": 62.24,
+        "rss_mib": 61.55,
+        "startup_ms": 701.08,
+        "structured_bytes": 29919,
+        "wire_bytes_max": 67191
+      },
+      {
+        "compact": true,
+        "count": 200,
+        "eligible": 190,
+        "first_ms": 142.11,
+        "max_ms": 146.02,
+        "median_ms": 139.74,
+        "n": 10,
+        "p95_ms": 146.02,
+        "peak_mib": 62.48,
+        "rss_mib": 61.73,
+        "startup_ms": 789.64,
+        "structured_bytes": 23014,
+        "wire_bytes_max": 53381
+      },
+      {
+        "compact": false,
+        "count": 1000,
+        "eligible": 950,
+        "first_ms": 1827.63,
+        "max_ms": 606.1,
+        "median_ms": 515.31,
+        "n": 10,
+        "p95_ms": 606.1,
+        "peak_mib": 63.32,
+        "rss_mib": 63.25,
+        "startup_ms": 780.86,
+        "structured_bytes": 149915,
+        "wire_bytes_max": 336063
+      },
+      {
+        "compact": true,
+        "count": 1000,
+        "eligible": 950,
+        "first_ms": 686.48,
+        "max_ms": 893.16,
+        "median_ms": 709.91,
+        "n": 10,
+        "p95_ms": 893.16,
+        "peak_mib": 64.77,
+        "rss_mib": 63.85,
+        "startup_ms": 718.82,
+        "structured_bytes": 114974,
+        "wire_bytes_max": 266181
+      },
+      {
+        "compact": false,
+        "count": 5000,
+        "eligible": 4750,
+        "first_ms": 7296.24,
+        "max_ms": 2696.4,
+        "median_ms": 2383.6,
+        "n": 10,
+        "p95_ms": 2696.4,
+        "peak_mib": 77.45,
+        "rss_mib": 69.63,
+        "startup_ms": 633.94,
+        "structured_bytes": 753714,
+        "wire_bytes_max": 1688061
+      },
+      {
+        "compact": true,
+        "count": 5000,
+        "eligible": 4750,
+        "first_ms": 3363.96,
+        "max_ms": 4164.75,
+        "median_ms": 3377.16,
+        "n": 10,
+        "p95_ms": 4164.75,
+        "peak_mib": 79.01,
+        "rss_mib": 72.64,
+        "startup_ms": 716.9,
+        "structured_bytes": 574774,
+        "wire_bytes_max": 1330181
+      }
+    ],
+    "queue": [
+      {
+        "mcp": "1.30.0",
+        "mode": "queue",
+        "platform": "win32",
+        "psutil": "7.2.2",
+        "python": "3.13.18",
+        "source_sha256": "88324047917003a4e28b5b88d93bd5695433b23ad06b668c5e904782e616ff12",
+        "yaml": "6.0.5"
+      },
+      {
+        "alone": {
+          "max_ms": 2.55,
+          "median_ms": 2.21,
+          "n": 20,
+          "p95_ms": 2.53
+        },
+        "count": 200,
+        "load_finished_first": 20,
+        "queued": {
+          "max_ms": 4.18,
+          "median_ms": 3.29,
+          "n": 20,
+          "p95_ms": 4.13
+        },
+        "scan": {
+          "max_ms": 154.77,
+          "median_ms": 145.52,
+          "n": 20,
+          "p95_ms": 154.25
+        }
+      }
+    ],
+    "contract": [
+      {
+        "broad_search_plus_compact": 23697,
+        "candidate": [
+          "0.7.0",
+          "1.30.0",
+          "6.0.5"
+        ],
+        "compact": 23014,
+        "empty_preview_floor": 7434,
+        "exact_search": 684,
+        "full": 29919,
+        "legacy": [
+          "0.4.0",
+          "1.30.0",
+          "6.0.5"
+        ],
+        "matched": {
+          "inspect_skill": 201,
+          "list_skills": 6,
+          "load_skill": 203,
+          "read_reference": 202
+        },
+        "total": 612
+      }
+    ],
+    "pytest_source": {
+      "passed": 255,
+      "skipped": 4,
+      "warnings": 0
+    },
+    "pytest_311_installed": {
+      "passed": 247,
+      "skipped": 4,
+      "excluded": "8 Windows checkout installer cases",
+      "mcp": "1.26.0",
+      "anyio": "4.5.0",
+      "pyyaml": "6.0.5",
+      "warnings": [
+        "Pydantic Settings incomplete lifespan field"
+      ]
+    },
+    "schema_check": "Same five input and output schemas and read-only flags on Windows with MCP 1.26.0 and 1.30.0"
+  },
+  "linux": {
+    "queue": [
+      {
+        "mcp": "1.29.0",
+        "mode": "queue",
+        "platform": "linux",
+        "psutil": "7.2.2",
+        "python": "3.12.16",
+        "source_sha256": "88324047917003a4e28b5b88d93bd5695433b23ad06b668c5e904782e616ff12",
+        "yaml": "6.0.3"
+      },
+      {
+        "alone": {
+          "max_ms": 3.55,
+          "median_ms": 1.97,
+          "n": 20,
+          "p95_ms": 2.97
+        },
+        "count": 200,
+        "load_finished_first": 20,
+        "queued": {
+          "max_ms": 5.21,
+          "median_ms": 3.46,
+          "n": 20,
+          "p95_ms": 4.8
+        },
+        "scan": {
+          "max_ms": 212.98,
+          "median_ms": 79.89,
+          "n": 20,
+          "p95_ms": 92.15
+        }
+      }
+    ],
+    "recovery": [
+      {
+        "mcp": "1.29.0",
+        "mode": "recovery",
+        "platform": "linux",
+        "psutil": "7.2.2",
+        "python": "3.12.16",
+        "source_sha256": "88324047917003a4e28b5b88d93bd5695433b23ad06b668c5e904782e616ff12",
+        "yaml": "6.0.3"
+      },
+      {
+        "fresh_sessions": 20,
+        "incomplete_frames": 20,
+        "max_ms": 755.34,
+        "median_ms": 525.65,
+        "n": 20,
+        "p95_ms": 582.81
+      }
+    ],
+    "stress": [
+      {
+        "mcp": "1.29.0",
+        "mode": "stress",
+        "platform": "linux",
+        "psutil": "7.2.2",
+        "python": "3.12.16",
+        "source_sha256": "88324047917003a4e28b5b88d93bd5695433b23ad06b668c5e904782e616ff12",
+        "yaml": "6.0.3"
+      },
+      {
+        "max_ms": 79.5,
+        "median_ms": 2.58,
+        "n": 1000,
+        "p95_ms": 16.84,
+        "peak_mib": 50.84,
+        "rss_each_100": [
+          48.61,
+          49.21,
+          49.23,
+          49.25,
+          49.28,
+          49.3,
+          49.32,
+          50.25,
+          50.27,
+          50.28,
+          50.3
+        ],
+        "rss_mib": 50.3,
+        "sequential": 1000
+      },
+      {
+        "concurrent_batches": 10,
+        "in_flight": 10,
+        "max_ms": 124.88,
+        "median_ms": 72.33,
+        "n": 10,
+        "p95_ms": 124.88,
+        "peak_mib": 50.84,
+        "rss_mib": 50.57
+      }
+    ],
+    "scale": [
+      {
+        "mcp": "1.29.0",
+        "mode": "scale",
+        "platform": "linux",
+        "psutil": "7.2.2",
+        "python": "3.12.16",
+        "source_sha256": "88324047917003a4e28b5b88d93bd5695433b23ad06b668c5e904782e616ff12",
+        "yaml": "6.0.3"
+      },
+      {
+        "compact": false,
+        "count": 200,
+        "eligible": 190,
+        "first_ms": 55.15,
+        "max_ms": 64.31,
+        "median_ms": 51.48,
+        "n": 20,
+        "p95_ms": 62.19,
+        "peak_mib": 49.6,
+        "rss_mib": 49.6,
+        "startup_ms": 636.21,
+        "structured_bytes": 29919,
+        "wire_bytes_max": 67190
+      },
+      {
+        "compact": true,
+        "count": 200,
+        "eligible": 190,
+        "first_ms": 71.4,
+        "max_ms": 77.25,
+        "median_ms": 65.04,
+        "n": 20,
+        "p95_ms": 69.87,
+        "peak_mib": 49.82,
+        "rss_mib": 49.82,
+        "startup_ms": 541.53,
+        "structured_bytes": 23014,
+        "wire_bytes_max": 53380
+      },
+      {
+        "compact": false,
+        "count": 1000,
+        "eligible": 950,
+        "first_ms": 227.78,
+        "max_ms": 286.89,
+        "median_ms": 248.72,
+        "n": 20,
+        "p95_ms": 286.42,
+        "peak_mib": 53.89,
+        "rss_mib": 53.41,
+        "startup_ms": 416.17,
+        "structured_bytes": 149915,
+        "wire_bytes_max": 336062
+      },
+      {
+        "compact": true,
+        "count": 1000,
+        "eligible": 950,
+        "first_ms": 337.78,
+        "max_ms": 440.51,
+        "median_ms": 375.1,
+        "n": 20,
+        "p95_ms": 410.43,
+        "peak_mib": 54.89,
+        "rss_mib": 54.54,
+        "startup_ms": 485,
+        "structured_bytes": 114974,
+        "wire_bytes_max": 266180
+      },
+      {
+        "compact": false,
+        "count": 5000,
+        "eligible": 4750,
+        "first_ms": 1463.94,
+        "max_ms": 1418.99,
+        "median_ms": 1154.05,
+        "n": 20,
+        "p95_ms": 1357.42,
+        "peak_mib": 67.62,
+        "rss_mib": 66.3,
+        "startup_ms": 588.81,
+        "structured_bytes": 753714,
+        "wire_bytes_max": 1688060
+      },
+      {
+        "compact": true,
+        "count": 5000,
+        "eligible": 4750,
+        "first_ms": 1964.84,
+        "max_ms": 2414.79,
+        "median_ms": 2033.84,
+        "n": 20,
+        "p95_ms": 2377.95,
+        "peak_mib": 75.36,
+        "rss_mib": 72.51,
+        "startup_ms": 497.61,
+        "structured_bytes": 574774,
+        "wire_bytes_max": 1330180
+      }
+    ],
+    "contract": [
+      {
+        "broad_search_plus_compact": 23697,
+        "candidate": [
+          "0.7.0",
+          "1.29.0",
+          "6.0.3"
+        ],
+        "compact": 23014,
+        "empty_preview_floor": 7434,
+        "exact_search": 684,
+        "full": 29919,
+        "legacy": [
+          "0.4.0",
+          "1.29.0",
+          "6.0.3"
+        ],
+        "matched": {
+          "inspect_skill": 201,
+          "list_skills": 6,
+          "load_skill": 203,
+          "read_reference": 202
+        },
+        "total": 612
+      }
+    ],
+    "pytest_installed": {
+      "passed": 214,
+      "skipped": 11,
+      "warnings": [
+        "AnyIO pytest plugin deprecation",
+        "Pydantic Settings incomplete lifespan field"
+      ]
+    }
+  }
+}

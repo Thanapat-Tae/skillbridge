@@ -6,7 +6,7 @@ from importlib.metadata import version
 import os
 from pathlib import Path
 import sys
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
 import tomllib
 
 
@@ -49,7 +49,7 @@ async def exercise(session, tools_expected):
     require(denied.isError)
 
 
-async def check(launcher, tools_expected):
+async def check(launcher, tools_expected, *, managed=False):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
@@ -64,12 +64,19 @@ async def check(launcher, tools_expected):
         (skill / "SKILL.md").write_bytes(MANIFEST.encode())
         (skill / REFERENCE).write_bytes(b"Example.\n")
         (root / "outside.md").write_bytes(b"Outside.\n")
-        server = StdioServerParameters(command=command, args=args, cwd=str(REPO),
-                                       env={"SKILLBRIDGE_ROOTS": str(root)})
-        with open(os.devnull, "w") as quiet:
+        env = {"SKILLBRIDGE_ROOTS": str(root)}
+        if managed:
+            env["SKILLBRIDGE_CHECK_PYTHON"] = sys.executable
+        server = StdioServerParameters(command=command, args=args, cwd=str(REPO), env=env)
+        # A stale launcher can serve an identical tool set from an older
+        # installation. Require the managed launcher's selection confirmation.
+        with TemporaryFile() if managed else open(os.devnull, "wb") as quiet:
             async with asyncio.timeout(45), stdio_client(server, errlog=quiet) as streams:
                 async with ClientSession(*streams) as session:
                     await exercise(session, tools_expected)
+            if managed:
+                quiet.seek(0)
+                require(b"SkillBridge launcher selection verified" in quiet.read(4096).splitlines())
 
 
 def main():
@@ -88,7 +95,8 @@ def main():
     print(f"SkillBridge {expected} - checking local MCP startup...", flush=True)
     try:
         tools_expected = TOOLS - {"search_skills"} if expected == "0.4.0" else TOOLS
-        asyncio.run(check(options.launcher, tools_expected))
+        managed = options.launcher and options.expected_version is not None
+        asyncio.run(check(options.launcher, tools_expected, managed=managed))
     except Exception:
         sys.exit("Local check failed. See docs/troubleshooting.md and the last step above.")
     print(f"{len(tools_expected)} read-only tools passed. The local check is complete.")

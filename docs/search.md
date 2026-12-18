@@ -14,12 +14,17 @@ The query must be a nonblank string of up to 512 characters. Send only
 non-sensitive keywords. The optional integer limit is 1–20 and defaults to
 5. Extra fields are rejected.
 
-- `skills` contains names and previews up to 80 Unicode code points each.
+- `skills` contains exact names and description previews. The 80 Unicode
+  code point limit applies only to the preview.
 - `has_more` means there are more matching candidates than the requested limit.
 - `needs_fallback` is a hint for an empty result, weak term matches, or an ambiguous
   cutoff tie. A false value does not guarantee relevance.
 - `errors` contains up to five catalog metadata errors. `error_count` includes
   all such errors. The compact list reports the complete diagnostics.
+
+Each search scans the eligible metadata before selecting the requested number
+of results. Neither the result count nor the preview limit bounds total scan
+memory. The 64 KiB inspection budget applies only to `inspect_skill`.
 
 ## Selection and recovery
 

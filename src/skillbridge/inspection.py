@@ -20,7 +20,7 @@ from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 from .catalog import compose_frontmatter, document_metadata, split_frontmatter
 from .library import (
     MAX_FILE_BYTES, MAX_INVENTORY_DEPTH, MAX_INVENTORY_ENTRIES, MAX_INVENTORY_FILES, SkillError,
-    find_skill, list_skill_files, policy_file, read_text, skill_file,
+    InvalidEncoding, find_skill, list_skill_files, policy_file, read_text, skill_file,
 )
 
 
@@ -361,9 +361,10 @@ def companion_status(roots: tuple[Path, ...], name: str) -> str:
     try:
         text = read_text(skill_file(skill, ("SKILL.md",), "SKILL.md not found"),
                          "SKILL.md not found")
+    except InvalidEncoding:
+        return "invalid"
     except SkillError as error:
-        invalid = ("SKILL.md not found", "Could not read skill file as UTF-8")
-        return "invalid" if str(error) in invalid else "unknown"
+        return "invalid" if str(error) == "SKILL.md not found" else "unknown"
     invocation = Invocation(skill, name, text).invocation
     return {"automatic": "available", "explicit_only": "explicit_only"}.get(invocation, "invalid")
 

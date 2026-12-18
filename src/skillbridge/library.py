@@ -21,6 +21,10 @@ class SkillError(Exception):
     """Safe error text to send to the client."""
 
 
+class InvalidEncoding(SkillError):
+    """File bytes were read but could not be decoded."""
+
+
 if os.name == "nt":
     import ctypes
     from ctypes import wintypes
@@ -180,10 +184,17 @@ def find_skill(
             else:
                 names = os.listdir(root) if names_by_root is None else names_by_root[root]
                 exact = name in names
-            if exact and skill.is_dir():
+            if exact and stat.S_ISDIR(skill.stat().st_mode):
                 return skill
-        except (FileNotFoundError, NotADirectoryError):
-            continue
+        except (FileNotFoundError, NotADirectoryError) as error:
+            # A lookup can miss on the final resolve as well as the component
+            # walk. Only continue when the root itself is still available.
+            try:
+                if stat.S_ISDIR(root.lstat().st_mode):
+                    continue
+            except OSError:
+                pass
+            raise SkillError("Could not access skill") from error
         except (OSError, ValueError) as error:
             raise SkillError("Could not access skill") from error
     raise SkillError("Skill not found")
@@ -234,7 +245,11 @@ def skill_file(skill: Path, parts: tuple[str, ...], missing: str) -> Path:
     try:
         # find_skill inspected the root and its ancestors; recheck the skill and below.
         file = resolve_plain_path(skill.joinpath(*parts), skill, inspected=skill.parent)
-        if file.is_file():
+        info = file.stat()
+        if stat.S_ISREG(info.st_mode):
+            # A reference's prerequisite manifest is checked but never read.
+            if info.st_nlink != 1:
+                raise SkillError("Unauthorized path")
             return file
     except (FileNotFoundError, NotADirectoryError):
         pass
@@ -305,6 +320,8 @@ def read_text(file: Path, missing: str) -> str:
         return read_open_file(file)
     except (FileNotFoundError, NotADirectoryError) as error:
         raise SkillError(missing) from error
+    except UnicodeDecodeError as error:
+        raise InvalidEncoding("Could not read skill file as UTF-8") from error
     except (OSError, UnicodeError) as error:
         raise SkillError("Could not read skill file as UTF-8") from error
 
@@ -501,6 +518,9 @@ def list_skill_files(skill: Path) -> SkillFiles:
                     result.limits.add("files")
                     return False
                 result.files.append(("/".join(path), size))
+            elif "entries" in result.limits:
+                # Overflow is known. Keep verified siblings but never descend.
+                continue
             elif len(path) == MAX_INVENTORY_DEPTH:
                 result.limits.add("depth")
             else:
