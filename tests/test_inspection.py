@@ -696,3 +696,41 @@ def test_inference_truncation_is_reported(root, count, truncated):
         result = inspect([root], name)
         assert result["truncated"] is truncated
         assert result["warnings"] == (["Inference stopped after 64 matches"] if truncated else [])
+
+
+def test_companion_read_failure_is_unknown_but_bad_encoding_is_invalid(tmp_path, monkeypatch):
+    from skillbridge import library
+
+    root = tmp_path.resolve()
+    folder = make_skill(root, "peer", manifest("peer"))
+    (folder / "SKILL.md").write_bytes(b"\xff")
+    assert inspection.companion_status((root,), "peer") == "invalid"
+
+    def refuse(path):
+        raise PermissionError("synthetic failure")
+
+    monkeypatch.setattr(library, "read_open_file", refuse)
+    assert inspection.companion_status((root,), "peer") == "unknown"
+
+
+def test_inventory_stops_descending_after_overflow(tmp_path, monkeypatch):
+    from skillbridge import library
+
+    folder = tmp_path.resolve()
+    for name in ("folder-a", "folder-b", "folder-c"):
+        child = folder / name
+        child.mkdir()
+        (child / "file.txt").write_bytes(b"example")
+    monkeypatch.setattr(library, "MAX_INVENTORY_ENTRIES", 2)
+    visited = []
+    original = library.VerifiedDirectory.entries
+
+    def counted(directory):
+        for entry in original(directory):
+            visited.append(entry)
+            yield entry
+
+    monkeypatch.setattr(library.VerifiedDirectory, "entries", counted)
+    result = library.list_skill_files(folder)
+    assert "entries" in result.limits
+    assert len(visited) == 3

@@ -178,6 +178,13 @@ def main(action):
                                 "--launcher"], env=environment(), check=True)
             return
         exe = interpreter(state["active"]) if state else sys.executable
+        # During a managed check, confirm the launcher selected the interpreter
+        # whose package the checker already verified. Never launch the hint.
+        expected = os.environ.pop("SKILLBRIDGE_CHECK_PYTHON", None)
+        if expected is not None:
+            if Path(expected) != Path(exe):
+                sys.exit("Launcher interpreter mismatch.")
+            print("SkillBridge launcher selection verified", file=sys.stderr, flush=True)
         sys.exit(subprocess.call([exe, "-I", "-B", "-m", "skillbridge"], cwd=ROOT))
     if action not in ("upgrade", "rollback"):
         sys.exit("Unknown launcher action.")

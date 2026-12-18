@@ -94,3 +94,53 @@ def test_concurrent_faults_do_not_poison_valid_calls(tmp_path):
         await expect_text(client, "load_skill", {"name": "damaged"}, manifest("damaged"))
 
     run_client([root], checks)
+
+
+def test_offline_earlier_root_cannot_change_the_selected_skill(tmp_path):
+    first, second, offline = (tmp_path.resolve() / n for n in ("first", "second", "offline"))
+    for root, marker in ((first, "Primary"), (second, "Shadow")):
+        folder = create(root, "alpha")
+        (folder / "SKILL.md").write_bytes(manifest("alpha", marker).encode())
+        (folder / "guide.txt").write_bytes(marker.encode())
+    create(second, "other")
+
+    async def checks(client):
+        await expect_text(client, "load_skill", {"name": "other"}, manifest("other"))
+        args = {"name": "alpha", "path": "guide.txt"}
+        await expect_text(client, "read_reference", args, "Primary")
+        first.rename(offline)
+        try:
+            for tool, params in (("load_skill", {"name": "alpha"}), ("read_reference", args),
+                                 ("inspect_skill", {"name": "alpha"})):
+                result = await client.call_tool(tool, params)
+                assert result.isError and "Shadow" not in str(result.content)
+        finally:
+            offline.rename(first)
+        await expect_text(client, "load_skill", {"name": "alpha"}, manifest("alpha", "Primary"))
+        await expect_text(client, "read_reference", args, "Primary")
+
+    run_client([first, second], checks)
+
+
+def test_root_lost_during_final_directory_check(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    import pytest
+
+    from skillbridge.library import SkillError, find_skill
+
+    first, second = (tmp_path.resolve() / n for n in ("first", "second"))
+    target = create(first, "alpha")
+    create(second, "alpha")
+    original = Path.stat
+    offline = first.with_name("offline")
+
+    def drop_root(path, *args, **kwargs):
+        if path == target and kwargs.get("follow_symlinks", True):
+            first.rename(offline)
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", drop_root)
+    with pytest.raises(SkillError, match="Could not access skill"):
+        find_skill((first, second), "alpha")
+    assert offline.is_dir()

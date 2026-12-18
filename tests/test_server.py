@@ -37,15 +37,21 @@ def library(tmp_path):
     return first, second, outside
 
 
+def server_args(env):
+    """Select the same package as the test process, including installed-wheel runs."""
+    import skillbridge
+
+    source = Path(__file__).resolve().parents[1] / "src"
+    if Path(skillbridge.__file__).resolve().parents[1] == source:
+        env["PYTHONPATH"] = str(source)
+        return ["-B", "-m", "skillbridge"]
+    env.pop("PYTHONPATH", None)
+    return ["-I", "-B", "-m", "skillbridge"]
+
+
 def run_client(roots, checks, *, expected_instructions=()):
-    parameters = StdioServerParameters(
-        command=sys.executable,
-        args=["-m", "skillbridge"],
-        env={
-            "SKILLBRIDGE_ROOTS": os.pathsep.join(map(str, roots)),
-            "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
-        },
-    )
+    env = {"SKILLBRIDGE_ROOTS": os.pathsep.join(map(str, roots))}
+    parameters = StdioServerParameters(command=sys.executable, args=server_args(env), env=env)
 
     async def run():
         async with stdio_client(parameters) as streams:
@@ -87,6 +93,7 @@ def test_stdio_tool_contract_and_retrieval(library):
         assert listing["properties"]["compact"]["type"] == "boolean"
         assert listing["properties"]["compact"]["default"] is False
         assert "conversation or task" in tools["list_skills"].description
+        assert "agent policy" in tools["list_skills"].description
         assert "explicitly named or automatically selected" in tools["load_skill"].description
         assert "when the loaded skill needs it" in tools["read_reference"].description
         for name, required in (("load_skill", ["name"]), ("read_reference", ["name", "path"])):
@@ -249,7 +256,11 @@ def test_hard_link_escape_is_rejected(library):
     (first / "linked-manifest").mkdir()
     create_link_or_skip("Hard-link", os.link, source, first / "linked-manifest" / "SKILL.md")
 
+    (first / "linked-manifest" / "guide.txt").write_bytes(b"Otherwise readable")
+
     async def checks(session):
+        await expect_error(session, "read_reference",
+                           {"name": "linked-manifest", "path": "guide.txt"}, "Unauthorized path")
         await expect_error(session, "read_reference",
                            {"name": "example", "path": "hard-link.txt"}, "Unauthorized path")
 
@@ -264,8 +275,7 @@ def test_hard_link_escape_is_rejected(library):
 def test_missing_configuration_fails_on_startup():
     env = os.environ.copy()
     env.pop("SKILLBRIDGE_ROOTS", None)
-    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
-    result = subprocess.run([sys.executable, "-m", "skillbridge"], env=env, input="",
+    result = subprocess.run([sys.executable, *server_args(env)], env=env, input="",
                             capture_output=True, text=True, timeout=10)
     assert result.returncode != 0
     assert result.stdout == ""
@@ -631,9 +641,8 @@ def test_stdio_inspect_skill_response_fits_64_kib_on_the_wire(tmp_path):
     wide = "\u00e9" * 90
     for index in range(128):
         (references / f"{wide}{index:03d}.md").write_bytes(b"x")
-    environment = {**os.environ, "SKILLBRIDGE_ROOTS": str(root),
-                   "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
-    process = subprocess.Popen([sys.executable, "-m", "skillbridge"], stdin=subprocess.PIPE,
+    environment = {**os.environ, "SKILLBRIDGE_ROOTS": str(root)}
+    process = subprocess.Popen([sys.executable, *server_args(environment)], stdin=subprocess.PIPE,
                                stdout=subprocess.PIPE, env=environment)
     try:
         def send(message):
@@ -720,3 +729,12 @@ def test_nested_unrelated_metadata_has_same_catalog_result(tmp_path):
         assert compact.structuredContent == full.structuredContent
 
     run_client([root], checks)
+
+
+def test_installed_parent_uses_isolated_server(monkeypatch, tmp_path):
+    import skillbridge
+
+    monkeypatch.setattr(skillbridge, "__file__", str(tmp_path / "installed/skillbridge/__init__.py"))
+    env = {"PYTHONPATH": "unexpected"}
+    assert server_args(env) == ["-I", "-B", "-m", "skillbridge"]
+    assert "PYTHONPATH" not in env

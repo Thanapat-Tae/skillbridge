@@ -199,6 +199,17 @@ def test_local_upgrade_verifies_both_sides_and_restores_launcher(tmp_path):
     failed = run("upgrade.cmd", False)
     assert "Restored the previous selection" in failed.stderr
     assert not state.exists()
+    # Healthy but stale: the same five tools from the base interpreter
+    # must not pass the managed check after switching to the candidate.
+    launcher.write_bytes(
+        b'@echo off\r\n'
+        b'@if not exist ".venv\\skillbridge-runtimes\\active.json" goto normal\r\n'
+        b'@".venv\\Scripts\\python.exe" -I -B -m skillbridge\r\n'
+        b'@exit /b %errorlevel%\r\n:normal\r\n' + original
+    )
+    stale = run("upgrade.cmd", False)
+    assert "Restored the previous selection" in stale.stderr
+    assert not state.exists()
     launcher.write_bytes(original)
 
     run("upgrade.cmd", True)

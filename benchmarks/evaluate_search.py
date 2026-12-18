@@ -14,7 +14,7 @@ import statistics
 import sys
 
 from skillbridge.catalog import list_skill_metadata
-from skillbridge.library import configured_roots
+from skillbridge.library import SkillError, configured_roots
 from skillbridge.search import MAX_ERRORS, MAX_QUERY, SearchResult, automatic_metadata, preview, rank
 
 
@@ -83,6 +83,12 @@ def evaluate(cases, roots):
 
 
 if __name__ == "__main__":
-    roots = configured_roots(os.environ.get("SKILLBRIDGE_ROOTS"))
-    cases = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8-sig"))
-    print(json.dumps(evaluate(cases, roots), indent=2))
+    if len(sys.argv) != 2:
+        sys.exit("Usage: evaluate_search.py CASES.json")
+    try:
+        roots = configured_roots(os.environ.get("SKILLBRIDGE_ROOTS"))
+        cases = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8-sig"))
+        result = evaluate(cases, roots)
+    except (OSError, ValueError, SkillError, RecursionError):
+        sys.exit("Evaluation failed. Check configured roots and the benchmark cases file.")
+    print(json.dumps(result, indent=2))
