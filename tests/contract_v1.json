@@ -1,0 +1,413 @@
+{
+  "inspect_skill": {
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "inspect_skillArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "CompanionSkill": {
+          "properties": {
+            "evidence": {
+              "enum": [
+                "declared",
+                "inferred"
+              ],
+              "title": "Evidence",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "available",
+                "explicit_only",
+                "missing",
+                "invalid",
+                "unknown"
+              ],
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "status",
+            "evidence",
+            "source"
+          ],
+          "title": "CompanionSkill",
+          "type": "object"
+        },
+        "SkillFile": {
+          "properties": {
+            "kind": {
+              "enum": [
+                "script",
+                "reference",
+                "asset",
+                "metadata",
+                "other"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "path": {
+              "title": "Path",
+              "type": "string"
+            },
+            "size_bytes": {
+              "title": "Size Bytes",
+              "type": "integer"
+            },
+            "within_read_limit": {
+              "title": "Within Read Limit",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "path",
+            "kind",
+            "size_bytes",
+            "within_read_limit"
+          ],
+          "title": "SkillFile",
+          "type": "object"
+        },
+        "SkillRequirement": {
+          "properties": {
+            "evidence": {
+              "enum": [
+                "declared",
+                "inferred"
+              ],
+              "title": "Evidence",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "runtime",
+                "cli",
+                "mcp",
+                "agent",
+                "host_tool"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "source": {
+              "title": "Source",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "evidence",
+            "source"
+          ],
+          "title": "SkillRequirement",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "companions": {
+          "items": {
+            "$ref": "#/$defs/CompanionSkill"
+          },
+          "title": "Companions",
+          "type": "array"
+        },
+        "files": {
+          "items": {
+            "$ref": "#/$defs/SkillFile"
+          },
+          "title": "Files",
+          "type": "array"
+        },
+        "invocation": {
+          "enum": [
+            "automatic",
+            "explicit_only",
+            "unknown"
+          ],
+          "title": "Invocation",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "requirements": {
+          "items": {
+            "$ref": "#/$defs/SkillRequirement"
+          },
+          "title": "Requirements",
+          "type": "array"
+        },
+        "truncated": {
+          "title": "Truncated",
+          "type": "boolean"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Warnings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "invocation",
+        "files",
+        "companions",
+        "requirements",
+        "truncated",
+        "warnings"
+      ],
+      "title": "SkillInspection",
+      "type": "object"
+    },
+    "readOnlyHint": true
+  },
+  "list_skills": {
+    "inputSchema": {
+      "properties": {
+        "compact": {
+          "default": false,
+          "title": "Compact",
+          "type": "boolean"
+        }
+      },
+      "title": "list_skillsArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "SkillMetadata": {
+          "properties": {
+            "description": {
+              "title": "Description",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "description"
+          ],
+          "title": "SkillMetadata",
+          "type": "object"
+        },
+        "SkillMetadataError": {
+          "properties": {
+            "error": {
+              "title": "Error",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "error"
+          ],
+          "title": "SkillMetadataError",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "errors": {
+          "items": {
+            "$ref": "#/$defs/SkillMetadataError"
+          },
+          "title": "Errors",
+          "type": "array"
+        },
+        "skills": {
+          "items": {
+            "$ref": "#/$defs/SkillMetadata"
+          },
+          "title": "Skills",
+          "type": "array"
+        }
+      },
+      "required": [
+        "skills",
+        "errors"
+      ],
+      "title": "SkillCatalog",
+      "type": "object"
+    },
+    "readOnlyHint": true
+  },
+  "load_skill": {
+    "inputSchema": {
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "load_skillArguments",
+      "type": "object"
+    },
+    "outputSchema": null,
+    "readOnlyHint": true
+  },
+  "read_reference": {
+    "inputSchema": {
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "path"
+      ],
+      "title": "read_referenceArguments",
+      "type": "object"
+    },
+    "outputSchema": null,
+    "readOnlyHint": true
+  },
+  "search_skills": {
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "default": 5,
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "query": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Query",
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "title": "search_skillsArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "SkillMetadata": {
+          "properties": {
+            "description": {
+              "title": "Description",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "description"
+          ],
+          "title": "SkillMetadata",
+          "type": "object"
+        },
+        "SkillMetadataError": {
+          "properties": {
+            "error": {
+              "title": "Error",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "error"
+          ],
+          "title": "SkillMetadataError",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "error_count": {
+          "title": "Error Count",
+          "type": "integer"
+        },
+        "errors": {
+          "items": {
+            "$ref": "#/$defs/SkillMetadataError"
+          },
+          "title": "Errors",
+          "type": "array"
+        },
+        "has_more": {
+          "title": "Has More",
+          "type": "boolean"
+        },
+        "needs_fallback": {
+          "title": "Needs Fallback",
+          "type": "boolean"
+        },
+        "skills": {
+          "items": {
+            "$ref": "#/$defs/SkillMetadata"
+          },
+          "title": "Skills",
+          "type": "array"
+        }
+      },
+      "required": [
+        "skills",
+        "has_more",
+        "needs_fallback",
+        "errors",
+        "error_count"
+      ],
+      "title": "SearchResult",
+      "type": "object"
+    },
+    "readOnlyHint": true
+  }
+}

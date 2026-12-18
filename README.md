@@ -200,6 +200,7 @@ keeps using that executable.
 
 | Guide | What you’ll find |
 |---|---|
+| [1.x public contract](docs/contract-v1.md) | Five-tool compatibility baseline, access rules and error handling |
 | [Search](docs/search.md) | Discovery, evaluation, and fallback |
 | [v0.5.1 verification](docs/verification-v0.5.1.md) | Ranking, fallback and compatibility checks |
 | [v0.4.0 release notes](docs/release-notes-v0.4.0.md) | Compact discovery, compatibility and rollback |
