@@ -4,11 +4,11 @@ These rules apply to every agent working in this repository. `CLAUDE.md` imports
 
 ## Source of truth
 
-- Scope: [docs/proposal.md](docs/proposal.md) (approved proposal v1.2). Do not expand it.
-- The server exposes only `list_skills()`, `load_skill(name)`, `read_reference(name, path)` and `inspect_skill(name)`.
+- Scope: [docs/proposal.md](docs/proposal.md) (v1.2 plus the v0.5.0 search amendment). Do not expand it.
+- The server exposes only `search_skills(query, limit=5)`, `list_skills()`, `load_skill(name)`, `read_reference(name, path)` and `inspect_skill(name)`.
 - List only frontmatter names and descriptions. Use configured root precedence, deduplicate, sort by name, and report unusable metadata explicitly.
 - `inspect_skill(name)` reports metadata about one skill on demand: a bounded inventory of supporting-file paths, kinds and sizes; the status of companion skills it references, one level deep; and declared or inferred requirements as bounded identifiers. It returns no file contents, descriptions or instructions, and catalog scans never inspect skills.
-- ChatGPT selects skills. Do not add server-side AI, embeddings, ranking, search, editing, installation, execution, runtime probing, MCP proxying, caching, recursive dependency graphs, synchronization or compatibility features.
+- ChatGPT selects skills. The only ranking allowed is deterministic lexical search over automatic names and descriptions, using the compact discovery policy. Do not add server-side AI, embeddings, other ranking or search, editing, installation, execution, runtime probing, MCP proxying, caching, recursive dependency graphs, synchronization or compatibility features.
 
 ## Stack
 

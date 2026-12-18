@@ -7,10 +7,21 @@ Reuse existing `SKILL.md` files without uploading or repackaging them when
 they change. SkillBridge runs a small read-only server on your computer. You
 choose which skill folders it can read. [Model Context Protocol (MCP)](https://modelcontextprotocol.io)
 
-## Compact discovery in v0.4.0
+## Search in v0.5.0
 
-For `/skillbridge` and `/skillbridge <task>`, the server asks ChatGPT to start with
-`list_skills(compact=true)` for short previews. The JSON arguments are
+Pass short, non-sensitive keywords to `search_skills`. For example,
+`{"query":"Python test fixtures","limit":5}` returns up to five automatic
+candidates. The server matches the whole description and returns an
+80-character preview. ChatGPT decides which skill applies. Search never
+loads a skill into the conversation or runs its instructions.
+
+Use `list_skills(compact=true)` if search returns no matches, sets
+`needs_fallback`, or misses something relevant. Use `load_skill(name)` for
+an explicit request by exact name. See [search behavior and evaluation](docs/search.md).
+
+## Compact discovery
+
+For general browsing or fallback, use `list_skills(compact=true)` for short previews. The JSON arguments are
 `{"compact": true}`. Each preview contains up to 80 Unicode code points,
 including a final … when shortened. A preview can omit exclusions or cut a
 word. If applicability is unclear, check the full descriptions via
@@ -46,12 +57,13 @@ See the [recorded verification](docs/verification.md#live-chatgpt-integration).
 
 | Tool | What it returns |
 |---|---|
+| `search_skills(query, limit=5)` | Ranked automatic previews, more-results and fallback flags, and bounded metadata diagnostics. |
 | `list_skills(compact=false)` | Full names and descriptions by default. Pass `compact=true` for policy-filtered previews. Both modes report metadata errors. |
 | `load_skill(name)` | The full `SKILL.md` for the exact skill name |
 | `read_reference(name, path)` | One supporting file at a relative path inside that skill's folder. Path segments starting with `.` are rejected. |
 | `inspect_skill(name)` | Metadata about one skill: supporting-file paths, kinds and sizes; the status of companion skills it references; and declared or inferred requirements such as runtimes, CLIs, MCP servers and agents. No file contents. |
 
-All four tools are read-only. None of them runs, installs or probes anything.
+All five tools are read-only. None of them runs, installs or probes anything.
 See [what the server protects](docs/security.md).
 
 ## Quick start
@@ -132,7 +144,7 @@ ChatGPT should call `inspect_skill` after it has selected a skill, and only when
 supporting files or dependencies matter. Instruction-only skills need no extra
 call. The intended workflow:
 
-1. Start automatic selection with `list_skills(compact=true)` or request a skill by exact name.
+1. Search by task, browse the compact catalog, or request a skill by exact name.
 2. Load it with `load_skill()`.
 3. Call `inspect_skill()` when supporting resources or dependencies matter.
 4. Read only the supporting text it needs with `read_reference()`.
@@ -163,6 +175,7 @@ independently reproduced. Use a plugin mention to activate SkillBridge. See the 
 
 | Guide | What you’ll find |
 |---|---|
+| [Search](docs/search.md) | v0.5.0 discovery, evaluation, and fallback |
 | [v0.4.0 release notes](docs/release-notes-v0.4.0.md) | Compact discovery, compatibility and rollback |
 | [Installation](docs/installation.md) | Requirements, Windows commands, a sample skill, and tunnel and plugin setup |
 | [Troubleshooting](docs/troubleshooting.md) | Setup errors, missing tools, and skills that fail to load |

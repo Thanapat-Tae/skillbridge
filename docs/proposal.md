@@ -3,6 +3,10 @@
 **Status:** Approved scope. v1.2 adds the read-only `inspect_skill(name)` tool to the
 v1.1 MVP; the three original tools are unchanged.
 
+**v0.5.0 amendment.** Add one read-only metadata search operation. The
+original four tools retain their input and output contracts. This amendment
+leaves final selection with the client.
+
 **Purpose:** Let Tae use existing skills in ordinary ChatGPT conversations, with explicit selection or selection by ChatGPT.
 
 ## Invocation
@@ -12,8 +16,8 @@ conventions in ordinary ChatGPT chat:
 
 | Convention | ChatGPT behavior |
 |---|---|
-| `/skillbridge` | Use `list_skills(compact=true)` to select relevant skills for the current conversation. |
-| `/skillbridge <task>` | Use `list_skills(compact=true)` to select relevant skills for the specified task. |
+| `/skillbridge` | Search by task keywords, or browse the compact catalog. |
+| `/skillbridge <task>` | Search by non-sensitive keywords and expand to compact discovery if needed. |
 | `/skillbridge <skill-name> [task]` | Use `load_skill(name)` to apply the named skill to the supplied task or current conversation. |
 
 Give a known, exact skill name at the start of the command precedence over a task.
@@ -25,8 +29,13 @@ compatibility still need to be checked in a connected proof of concept.
 
 ## MVP behavior
 
-The MCP server exposes exactly four read-only tools:
+The MCP server exposes exactly five read-only tools:
 
+- `search_skills(query, limit=5)` ranks automatic candidates by terms from
+  their names and complete descriptions. It shares compact discovery's
+  authorization, invocation checks, and 80-character preview format. Return
+  up to 20 candidates, flags for more results and fallback, up to five
+  catalog errors and the total error count. No persistent index.
 - `list_skills()` returns skill names and descriptions from YAML frontmatter in
   `SKILL.md`. The `name` must exactly match the skill directory and the
   `description` must be a non-empty string. The response contains a `skills`
@@ -71,12 +80,12 @@ result says it was truncated.
 ## Setup
 
 Authorize the intended directories and configure them as the server's roots.
-A connected plugin can expose all four tools. A custom instruction can teach
+A connected plugin can expose all five tools. A custom instruction can teach
 ChatGPT the invocation conventions and how to use each tool.
 
 ## Acceptance
 
-First verify locally that MCP stdio exposes exactly four read-only tools and
+First verify locally that MCP stdio exposes exactly five read-only tools and
 that the catalog preserves metadata, root precedence and the authorized-path
 boundaries.
 
@@ -86,7 +95,7 @@ conversation with a synthetic skill library:
 1. Send `/skillbridge caveman Explain this code.` and observe the exact skill
    load and the application of its instructions.
 2. Send `/skillbridge` using a relevant conversation, or send
-   `/skillbridge Explain this code.` for a specified task. Observe the catalog
+   `/skillbridge Explain this code.` for a specified task. Observe the search or catalog
    call, ChatGPT's selection, the selected skill load, and application of its
    instructions.
 
@@ -96,7 +105,7 @@ tool calls and does not count manually supplied instructions.
 ## Out of scope
 
 - Native slash-command registration or guaranteed automatic invocation.
-- Server-side skill selection, AI models, embeddings, rankings or search.
+- Server-side skill selection, AI models, embeddings, or search beyond this metadata operation.
 - Skill execution, editing, installation, synchronization or compatibility
   layers.
 - Runtime availability probing, MCP proxying, dependency installation,

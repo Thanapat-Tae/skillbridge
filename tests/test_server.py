@@ -79,7 +79,7 @@ def test_stdio_tool_contract_and_retrieval(library):
 
     async def checks(session):
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}
-        assert set(tools) == {"load_skill", "read_reference", "list_skills", "inspect_skill"}
+        assert set(tools) == {"load_skill", "read_reference", "list_skills", "inspect_skill", "search_skills"}
         assert tools["list_skills"].annotations.readOnlyHint is True
         listing = tools["list_skills"].inputSchema
         assert set(listing["properties"]) == {"compact"}
@@ -565,7 +565,7 @@ def test_initialization_describes_explicit_manual_only_requests(tmp_path):
         [tmp_path.resolve()],
         checks,
         expected_instructions=(
-            "For automatic discovery, start with `list_skills(compact=true)`",
+            "use `search_skills(query)`",
             "Use full descriptions only for names returned by compact discovery",
             "Skills marked manual-only in frontmatter are omitted from list_skills(). Call "
             "load_skill(name) for one only when the user explicitly asks to use that skill by its exact "
@@ -575,12 +575,12 @@ def test_initialization_describes_explicit_manual_only_requests(tmp_path):
     )
 
 
-def test_stdio_exposes_exactly_four_read_only_tools_including_inspect_skill(library):
+def test_stdio_exposes_exactly_five_read_only_tools_including_inspect_skill(library):
     first, second, _ = library
 
     async def checks(session):
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}
-        assert set(tools) == {"load_skill", "read_reference", "list_skills", "inspect_skill"}
+        assert set(tools) == {"load_skill", "read_reference", "list_skills", "inspect_skill", "search_skills"}
         assert all(tool.annotations.readOnlyHint is True for tool in tools.values())
         inspect = tools["inspect_skill"]
         schema = inspect.inputSchema
@@ -703,7 +703,7 @@ def test_discovery_instructions_do_not_route_to_legacy_catalog_first():
     from skillbridge.__main__ import INSTRUCTIONS
 
     assert "For `/skillbridge`, call `list_skills()`" not in INSTRUCTIONS
-    assert INSTRUCTIONS.index("list_skills(compact=true)") < INSTRUCTIONS.index("list_skills()")
+    assert INSTRUCTIONS.index("search_skills(query)") < INSTRUCTIONS.index("list_skills(compact=true)") < INSTRUCTIONS.index("list_skills()")
 
 
 def test_nested_unrelated_metadata_has_same_catalog_result(tmp_path):
